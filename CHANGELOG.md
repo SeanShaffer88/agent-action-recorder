@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-06
+
+### Added
+- `aar serve [--port N]` — local-only web dashboard (binds 127.0.0.1) listing sessions and rendering timelines, CLI output, file diffs, and GUI events; `serve()` / `make_server()` in the Python API
+- Config file support (`~/.agent-action-recorder/config.json` or `$AAR_CONFIG`): `session_dir`, `agent`, `redact` defaults; `--dir` > config > `$AAR_SESSION_DIR` > default resolution order
+- CI lint job (`ruff check`) with pinned rule selection; `dev` extra (`pip install .[dev]`)
+
+### Changed
+- Codebase modernized to PEP 585/604 annotations; `ruff check` is clean
+
 ## [1.2.0] - 2026-12-06
 
 ### Added

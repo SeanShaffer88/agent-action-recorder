@@ -1,26 +1,26 @@
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any
 
 from .models import Action
 
 
-def _kind_counts(actions: List[Action]) -> Dict[str, int]:
-    counts: Dict[str, int] = {}
+def _kind_counts(actions: list[Action]) -> dict[str, int]:
+    counts: dict[str, int] = {}
     for a in actions:
         counts[a.kind] = counts.get(a.kind, 0) + 1
     return counts
 
 
-def diff_sessions(session_a: Dict[str, Any], session_b: Dict[str, Any]) -> Dict[str, Any]:
+def diff_sessions(session_a: dict[str, Any], session_b: dict[str, Any]) -> dict[str, Any]:
     actions_a = session_a.get("actions", [])
     actions_b = session_b.get("actions", [])
     meta_a = session_a.get("meta", {})
     meta_b = session_b.get("meta", {})
 
-    only_a: List[Dict[str, Any]] = []
-    only_b: List[Dict[str, Any]] = []
-    changed: List[Dict[str, Any]] = []
+    only_a: list[dict[str, Any]] = []
+    only_b: list[dict[str, Any]] = []
+    changed: list[dict[str, Any]] = []
     common = min(len(actions_a), len(actions_b))
     for i in range(common):
         a, b = actions_a[i], actions_b[i]
@@ -37,8 +37,14 @@ def diff_sessions(session_a: Dict[str, Any], session_b: Dict[str, Any]) -> Dict[
     failed_b = sum(1 for a in cli_b if a.details.get("exit_code") not in (0, None))
 
     return {
-        "a": {"name": meta_a.get("name", ""), "session_id": meta_a.get("session_id", ""), "agent": meta_a.get("agent", ""), "kinds": _kind_counts(actions_a)},
-        "b": {"name": meta_b.get("name", ""), "session_id": meta_b.get("session_id", ""), "agent": meta_b.get("agent", ""), "kinds": _kind_counts(actions_b)},
+        "a": {
+            "name": meta_a.get("name", ""), "session_id": meta_a.get("session_id", ""),
+            "agent": meta_a.get("agent", ""), "kinds": _kind_counts(actions_a),
+        },
+        "b": {
+            "name": meta_b.get("name", ""), "session_id": meta_b.get("session_id", ""),
+            "agent": meta_b.get("agent", ""), "kinds": _kind_counts(actions_b),
+        },
         "cli_failures": {"a": failed_a, "b": failed_b},
         "changed": changed,
         "only_in_a": only_a,
@@ -47,8 +53,8 @@ def diff_sessions(session_a: Dict[str, Any], session_b: Dict[str, Any]) -> Dict[
     }
 
 
-def render_diff(result: Dict[str, Any]) -> str:
-    lines: List[str] = []
+def render_diff(result: dict[str, Any]) -> str:
+    lines: list[str] = []
     a, b = result["a"], result["b"]
     lines.append(f"A: {a['name']} ({a['session_id']}, agent={a['agent']}) kinds={a['kinds']}")
     lines.append(f"B: {b['name']} ({b['session_id']}, agent={b['agent']}) kinds={b['kinds']}")

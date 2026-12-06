@@ -2,28 +2,29 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Iterable, List, Optional, Pattern, Tuple
+from collections.abc import Iterable
+from re import Pattern
 
 REDACTED = "[REDACTED]"
 
-DEFAULT_PATTERNS: List[Tuple[Pattern[str], str]] = [
+DEFAULT_PATTERNS: list[tuple[Pattern[str], str]] = [
     (re.compile(r"sk-[A-Za-z0-9_\-]{16,}"), REDACTED),
     (re.compile(r"sk-ant-[A-Za-z0-9_\-]{16,}"), REDACTED),
     (re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}"), REDACTED),
     (re.compile(r"github_pat_[A-Za-z0-9_]{20,}"), REDACTED),
     (re.compile(r"AKIA[0-9A-Z]{16}"), REDACTED),
     (re.compile(r"xox[baprs]-[A-Za-z0-9\-]{10,}"), REDACTED),
-    (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.S), REDACTED),
+    (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.DOTALL), REDACTED),
     (re.compile(r"(?i)bearer\s+[A-Za-z0-9._\-+/=]{8,}"), "Bearer " + REDACTED),
     (re.compile(r"(?i)(password|passwd|secret|token|api[_-]?key|access[_-]?key)(\s*[=:]\s*)(\"[^\"]*\"|'[^']*'|\S+)"), r"\1\2" + REDACTED),
 ]
 
 
 def redact_text(
-    text: Optional[str],
-    extra_patterns: Optional[Iterable[Tuple[Pattern[str], str]]] = None,
+    text: str | None,
+    extra_patterns: Iterable[tuple[Pattern[str], str]] | None = None,
     include_env: bool = True,
-) -> Optional[str]:
+) -> str | None:
     if text is None:
         return None
     out = text

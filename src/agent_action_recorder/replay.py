@@ -3,16 +3,17 @@ from __future__ import annotations
 import html
 import json
 import subprocess
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any
 
 from .models import Action
 
 
 @dataclass
 class ReplayResult:
-    steps: List[Dict[str, Any]] = field(default_factory=list)
+    steps: list[dict[str, Any]] = field(default_factory=list)
     executed: int = 0
     skipped: int = 0
 
@@ -24,9 +25,8 @@ class ReplayResult:
 def _fmt_action(action: Action) -> str:
     line = f"[{action.seq:>4}] {action.timestamp} {action.kind:<5} {action.summary}"
     det = action.details
-    if action.kind == "cli":
-        if det.get("exit_code") is not None:
-            line += f"  (exit={det['exit_code']}, {det.get('duration_ms')}ms)"
+    if action.kind == "cli" and det.get("exit_code") is not None:
+        line += f"  (exit={det['exit_code']}, {det.get('duration_ms')}ms)"
     return line
 
 
@@ -37,8 +37,8 @@ def format_timeline(actions: Sequence[Action]) -> str:
 def replay_session(
     actions: Sequence[Action],
     execute: bool = False,
-    kinds: Optional[Sequence[str]] = None,
-    timeout: Optional[float] = 60.0,
+    kinds: Sequence[str] | None = None,
+    timeout: float | None = 60.0,
 ) -> ReplayResult:
     result = ReplayResult()
     wanted = set(kinds) if kinds else None
@@ -47,7 +47,7 @@ def replay_session(
             continue
         det = action.details
         if action.kind == "cli":
-            step: Dict[str, Any] = {"seq": action.seq, "kind": "cli", "command": det.get("command", "")}
+            step: dict[str, Any] = {"seq": action.seq, "kind": "cli", "command": det.get("command", "")}
             if execute:
                 proc = subprocess.run(
                     det.get("command", ""),
@@ -56,6 +56,7 @@ def replay_session(
                     capture_output=True,
                     text=True,
                     timeout=timeout,
+                    check=False,
                 )
                 step["exit_code"] = proc.returncode
                 step["stdout"] = proc.stdout
@@ -84,7 +85,7 @@ def replay_session(
 
 
 def render_replay(result: ReplayResult, execute: bool = False) -> str:
-    lines: List[str] = []
+    lines: list[str] = []
     mode = "EXECUTE" if execute else "DRY-RUN"
     lines.append(f"# Replay ({mode}) — {len(result.steps)} step(s), {result.executed} executed, {result.skipped} dry-run")
     for step in result.steps:
@@ -110,10 +111,10 @@ def render_replay(result: ReplayResult, execute: bool = False) -> str:
     return "\n".join(lines) + "\n"
 
 
-def export_markdown(session: Dict[str, Any], out_path: Path) -> Path:
+def export_markdown(session: dict[str, Any], out_path: Path) -> Path:
     meta = session.get("meta", {})
     actions = session.get("actions", [])
-    lines: List[str] = [
+    lines: list[str] = [
         f"# Agent Action Audit Trail: {meta.get('name', 'session')}",
         "",
         f"- Session ID: `{meta.get('session_id', '')}`",
@@ -172,7 +173,7 @@ def export_markdown(session: Dict[str, Any], out_path: Path) -> Path:
     return out
 
 
-def export_json(session: Dict[str, Any], out_path: Path) -> Path:
+def export_json(session: dict[str, Any], out_path: Path) -> Path:
     payload = {
         "meta": session.get("meta", {}),
         "actions": [a.to_dict() for a in session.get("actions", [])],
@@ -183,7 +184,7 @@ def export_json(session: Dict[str, Any], out_path: Path) -> Path:
     return out
 
 
-def export_html(session: Dict[str, Any], out_path: Path) -> Path:
+def export_html(session: dict[str, Any], out_path: Path) -> Path:
     meta = session.get("meta", {})
     actions = session.get("actions", [])
     e = html.escape

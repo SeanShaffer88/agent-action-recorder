@@ -65,9 +65,8 @@ def test_log_gui_event(tmp_path):
 
 
 def test_log_gui_rejects_unknown_event(tmp_path):
-    with ActionRecorder(session_dir=tmp_path) as rec:
-        with pytest.raises(ValueError):
-            rec.log_gui("teleport")
+    with ActionRecorder(session_dir=tmp_path) as rec, pytest.raises(ValueError):
+        rec.log_gui("teleport")
 
 
 def test_redaction_of_secrets(tmp_path):
