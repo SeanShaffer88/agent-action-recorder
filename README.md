@@ -1,2 +1,74 @@
 # agent-action-recorder
+
 Logs GUI interactions, file edits, and CLI commands executed by autonomous assistants, creating a replayable audit trail for debugging agent workflows.
+
+Every action is appended to a per-session JSONL file with a sequence number, UTC timestamp, and structured details. Sessions can be listed, inspected, replayed (dry-run by default), and exported to a Markdown audit report. Secrets (API keys, tokens, passwords, long env-var values) are redacted automatically before anything hits disk.
+
+## Install
+
+```bash
+pip install .
+```
+
+This provides the `aar` CLI and the `agent_action_recorder` Python package. Sessions are stored in `~/.agent-action-recorder/sessions/` unless overridden with `--dir` or the `AAR_SESSION_DIR` environment variable.
+
+## Recording from an agent (Python API)
+
+```python
+from agent_action_recorder import ActionRecorder
+
+with ActionRecorder(session_name="fix-login-bug", agent="my-agent") as rec:
+    # CLI: execute and record in one call (command, cwd, exit code, stdout/stderr, duration)
+    rec.run("pytest tests/test_login.py -q")
+
+    # ...or record a command your harness already ran:
+    rec.log_cli("git push origin main", cwd="/repo", exit_code=0,
+                stdout="", stderr="", duration_ms=812.4)
+
+    # File edits: pass before/after to get an automatic unified diff
+    rec.log_file("src/app.py", "write", before="a = 1\n", after="a = 2\n")
+    # ...or capture the current on-disk content:
+    rec.log_file("src/app.py", "write", capture=True)
+
+    # GUI interactions
+    rec.log_gui("click", target="#submit-btn", coords=(412, 88))
+    rec.log_gui("type", target="#search", text="login flow")
+
+    # Free-form notes
+    rec.note("switching to the auth branch")
+```
+
+## CLI
+
+```bash
+aar run "npm test" --name ci-run --agent my-agent   # run one command, recorded into a new session
+aar list                                            # list sessions (id, agent, action counts)
+aar show <session>                                 # full action timeline
+aar replay <session>                                # dry-run replay of the recorded workflow
+aar replay <session> --execute                      # actually re-run recorded CLI commands
+aar replay <session> --kind cli,file                # replay only some action kinds
+aar export <session> -o audit.md                    # Markdown audit report with diffs and output
+```
+
+`<session>` accepts a session id, an id prefix, or a file name. Replay is a dry-run unless `--execute` is passed, so audit trails are safe to inspect.
+
+## Session format
+
+Each session is a single `.jsonl` file: one `{"type": "session", ...}` header line followed by one JSON object per action:
+
+```json
+{"action_id": "9f2c1a7b3d4e", "seq": 1, "timestamp": "2026-12-06T00:28:33.793+00:00", "kind": "cli", "summary": "$ pytest -q", "details": {"command": "pytest -q", "exit_code": 0, "stdout": "...", "stderr": "", "duration_ms": 1204.1, "cwd": "/repo"}}
+```
+
+Kinds: `cli`, `file`, `gui`, `note`.
+
+## Development
+
+```bash
+pip install -e . pytest
+pytest
+```
+
+## License
+
+MIT
