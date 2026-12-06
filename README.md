@@ -43,13 +43,18 @@ with ActionRecorder(session_name="fix-login-bug", agent="my-agent") as rec:
 ```bash
 aar run "npm test" --name ci-run --agent my-agent   # run one command, recorded into a new session
 aar list                                            # list sessions (id, agent, action counts)
+aar list --agent my-agent --kind cli               # filter by agent and/or action kind
 aar show <session>                                 # full action timeline
+aar show <session> --json                           # machine-readable session dump
+aar diff <sessionA> <sessionB>                      # compare two runs (exit 0 if identical, 1 if different)
 aar replay <session>                                # dry-run replay of the recorded workflow
 aar replay <session> --execute                      # actually re-run recorded CLI commands
 aar replay <session> --kind cli,file                # replay only some action kinds
 aar export <session> -o audit.md                    # Markdown audit report with diffs and output
 aar export <session> --format html -o audit.html    # standalone HTML audit report
+aar export <session> --format json -o audit.json    # machine-readable export
 aar stats                                           # aggregate stats: actions by kind, CLI success rate
+aar delete <session> --yes                          # delete a session file
 ```
 
 `<session>` accepts a session id, an id prefix, or a file name. Replay is a dry-run unless `--execute` is passed, so audit trails are safe to inspect.

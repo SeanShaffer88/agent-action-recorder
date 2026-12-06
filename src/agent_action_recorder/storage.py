@@ -54,7 +54,11 @@ def load_session(path: Path) -> Dict[str, Any]:
     return {"meta": meta, "actions": actions, "path": Path(path)}
 
 
-def list_sessions(session_dir: Optional[Path] = None) -> List[Dict[str, Any]]:
+def list_sessions(
+    session_dir: Optional[Path] = None,
+    agent: Optional[str] = None,
+    kind: Optional[str] = None,
+) -> List[Dict[str, Any]]:
     directory = Path(session_dir) if session_dir else default_session_dir()
     sessions: List[Dict[str, Any]] = []
     if not directory.is_dir():
@@ -81,7 +85,17 @@ def list_sessions(session_dir: Optional[Path] = None) -> List[Dict[str, Any]]:
                 "kinds": kinds,
             }
         )
+    if agent is not None:
+        sessions = [s for s in sessions if s["agent"] == agent]
+    if kind is not None:
+        sessions = [s for s in sessions if kind in s["kinds"]]
     return sessions
+
+
+def delete_session(ref: str, session_dir: Optional[Path] = None) -> Path:
+    path = resolve_session(ref, session_dir)
+    path.unlink()
+    return path
 
 
 def session_stats(session_dir: Optional[Path] = None) -> Dict[str, Any]:

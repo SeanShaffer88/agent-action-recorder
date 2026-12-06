@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agent-action-recorder"
-version = "1.0.0"
+version = "1.1.0"
 description = "Logs GUI interactions, file edits, and CLI commands executed by autonomous assistants, creating a replayable audit trail for debugging agent workflows."
 readme = "README.md"
 requires-python = ">=3.10"

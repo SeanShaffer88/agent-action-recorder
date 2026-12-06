@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import html
+import json
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -168,6 +169,17 @@ def export_markdown(session: Dict[str, Any], out_path: Path) -> Path:
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(lines), encoding="utf-8")
+    return out
+
+
+def export_json(session: Dict[str, Any], out_path: Path) -> Path:
+    payload = {
+        "meta": session.get("meta", {}),
+        "actions": [a.to_dict() for a in session.get("actions", [])],
+    }
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(payload, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8")
     return out
 
 
