@@ -15,5 +15,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Replay engine: dry-run by default, `--execute` to re-run recorded CLI commands, `--kind` filtering
 - Markdown and HTML audit-trail export
 - Aggregate session statistics (`aar stats`) including CLI success rate
-- GitHub Actions CI (tests on Python 3.9-3.13, sdist/wheel build + twine check)
+- GitHub Actions CI (tests on Python 3.10-3.13, sdist/wheel build + twine check); `requires-python` is `>=3.10` (3.9 is EOL and unavailable on current runners)
 - 28+ pytest tests covering recording, redaction, storage, replay, export, and the CLI

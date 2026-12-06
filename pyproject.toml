@@ -7,7 +7,7 @@ name = "agent-action-recorder"
 version = "1.0.0"
 description = "Logs GUI interactions, file edits, and CLI commands executed by autonomous assistants, creating a replayable audit trail for debugging agent workflows."
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "ProTechSean" }]
 classifiers = [

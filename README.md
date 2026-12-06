@@ -71,7 +71,7 @@ pip install -e . pytest
 pytest
 ```
 
-CI (GitHub Actions) runs the test suite on Python 3.9-3.13 and builds + checks the sdist/wheel on every push and pull request. See [CHANGELOG.md](CHANGELOG.md) for release notes.
+CI (GitHub Actions) runs the test suite on Python 3.10-3.13 and builds + checks the sdist/wheel on every push and pull request. See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## License
 
