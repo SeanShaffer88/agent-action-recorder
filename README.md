@@ -2,6 +2,11 @@
 
 Logs GUI interactions, file edits, and CLI commands executed by autonomous assistants, creating a replayable audit trail for debugging agent workflows.
 
+This repo has two implementations:
+
+- **Python package + `aar` CLI** (repo root) — cross-platform recorder library and CLI
+- **[`agent-trail/`](agent-trail/)** — standalone offline Windows desktop + CLI utility in Rust (Win32/Gruvbox UI, `ReadDirectoryChangesW` file capture, checkpoints and safe rollback)
+
 Every action is appended to a per-session JSONL file with a sequence number, UTC timestamp, and structured details. Each session file opens with a `session` header and closes with a `session_end` marker (end time, action count). Sessions can be listed, inspected, replayed (dry-run by default), exported to Markdown or HTML audit reports, and aggregated with `aar stats`. Secrets (API keys, tokens, passwords, long env-var values) are redacted automatically before anything hits disk.
 
 ## Install
