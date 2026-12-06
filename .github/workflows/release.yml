@@ -35,7 +35,7 @@ jobs:
           & $light dist/installer.wixobj -out dist/AgentTrail-Setup.msi -ext WixUIExtension
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           (Get-Content agent-trail/bundle.wxs) -replace '\$\(var\.MsiPath\)', 'dist/AgentTrail-Setup.msi' | Set-Content dist/bundle.wxs
-          & $candle dist/bundle.wxs -out dist/bundle.wixobj
+          & $candle dist/bundle.wxs -ext WixBalExtension -out dist/bundle.wixobj
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $light dist/bundle.wixobj -out dist/AgentTrail-Setup.exe -ext WixBalExtension
       - name: Upload artifacts
