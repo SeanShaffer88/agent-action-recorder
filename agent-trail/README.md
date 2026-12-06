@@ -57,13 +57,19 @@ Sessions are JSONL files in `%USERPROFILE%\.agenttrail\sessions\` (override with
 
 Replay is always a dry-run rendering; rollback is a dry-run unless `--yes`. Secrets (API keys, tokens, private key blocks, sensitive env vars) are redacted before anything is written.
 
+## Desktop GUI (Windows)
+
+`agent-trail gui` opens the Win32 timeline UI: dark charcoal/Gruvbox palette, a clickable session drawer on the left, a chronological timeline with kind-colored rows, a detail pane showing diffs and command output for the selected event, and **New checkpoint** / **Rollback…** buttons (rollback asks for confirmation and restores the selected session's workspace to its latest recorded checkpoint). CLI parity: every GUI action maps to a CLI subcommand.
+
 ## Release packaging (Windows)
 
-- `AgentTrail-Setup.exe` — build with WiX Toolset: `cargo build --release --target x86_64-pc-windows-msvc`, then `candle`/`light` a minimal bundle that installs `agent-trail.exe` to `Program Files\AgentTrail` and adds it to `PATH`.
-- `AgentTrail-Setup.msi` — same WiX project output renamed/branded as MSI.
-- `AgentTrail-Portable.zip` — just zip `target\release\agent-trail.exe` (single static binary, no runtime deps beyond the MSVC runtime present on Windows 10/11); runs from any folder with `%USERPROFILE%\.agenttrail` as the data dir.
+Automated by `.github/workflows/release.yml` on every `v*` tag (windows-latest runner):
 
-Suggested CI: GitHub Actions `windows-latest` runner, `cargo test --release`, then WiX build + `7z` for the portable zip, uploaded as release artifacts.
+- `AgentTrail-Portable.zip` — the single `agent-trail.exe` release binary + README; runs from any folder, data in `%USERPROFILE%\.agenttrail`
+- `AgentTrail-Setup.msi` — WiX v3 installer (`agent-trail/installer.wxs`) installing to `Program Files\AgentTrail`
+- `AgentTrail-Setup.exe` — WiX Burn bootstrapper (`agent-trail/bundle.wxs`) wrapping the MSI
+
+Manual equivalent: `cargo build --release`, `candle installer.wxs -arch x64 && light installer.wixobj -ext WixUIExtension -out AgentTrail-Setup.msi`, `Compress-Archive` for the portable zip.
 
 ## License
 

@@ -65,6 +65,7 @@ aar prune --days 30 --yes                           # actually delete them
 aar watch ./src                                      # record file edits in a directory (Ctrl-C to stop)
 aar replay <session> --from 3 --to 7               # replay only actions 3-7
 aar serve --port 8765                               # local-only web dashboard at http://127.0.0.1:8765
+aar verify <session>                                # check the session's integrity chain (tamper detection)
 ```
 
 ## Configuration
@@ -89,7 +90,7 @@ Resolution order for the session directory: `--dir` flag > config `session_dir` 
 
 See [examples/record_demo.py](examples/record_demo.py) for an end-to-end recording demo.
 
-`<session>` accepts a session id, an id prefix, or a file name. Replay is a dry-run unless `--execute` is passed, so audit trails are safe to inspect.
+`<session>` accepts a session id, an id prefix, or a file name. Replay is a dry-run unless `--execute` is passed, and even then commands matching dangerous patterns (`rm -rf /…`, `mkfs`, `dd of=/dev/…`, fork bombs, `shutdown`/`reboot`) are blocked with exit code 3 unless `--allow-dangerous` is given — the same guard applies to `aar run`. Every session record is hash-chained, so `aar verify` can detect tampering with the audit trail.
 
 ## Session format
 

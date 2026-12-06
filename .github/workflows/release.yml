@@ -1,0 +1,47 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  package-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build AgentTrail release binary
+        run: cargo build --release --manifest-path agent-trail/Cargo.toml
+      - name: Run tests
+        run: cargo test --manifest-path agent-trail/Cargo.toml
+      - name: Portable zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item agent-trail/target/release/agent-trail.exe dist/AgentTrail/
+          Copy-Item agent-trail/README.md dist/AgentTrail/README.txt
+          Compress-Archive -Path dist/AgentTrail/* -DestinationPath dist/AgentTrail-Portable.zip
+      - name: Install WiX Toolset v3
+        shell: pwsh
+        run: choco install wixtoolset --version=3.14.1 -y --no-progress
+      - name: Build MSI and Setup.exe (WiX)
+        shell: pwsh
+        run: |
+          $wix = (Get-ChildItem "C:\Program Files (x86)\WiX Toolset*\bin" -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+          $env:Path += ";$wix"
+          candle.exe agent-trail/installer.wxs -out dist/installer.wixobj -arch x64
+          light.exe dist/installer.wixobj -out dist/AgentTrail-Setup.msi -ext WixUIExtension
+          candle.exe agent-trail/bundle.wxs -dMsiPath=dist/AgentTrail-Setup.msi -out dist/bundle.wixobj
+          light.exe dist/bundle.wixobj -out dist/AgentTrail-Setup.exe -ext WixBalExtension
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-trail-${{ github.ref_name }}
+          path: dist/*
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/AgentTrail-Portable.zip
+            dist/AgentTrail-Setup.exe
+            dist/AgentTrail-Setup.msi

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -11,11 +12,31 @@ from typing import Any
 from .models import Action
 
 
+class DangerousCommandError(Exception):
+    pass
+
+
+DANGEROUS_PATTERNS: list[re.Pattern[str]] = [
+    re.compile(r"\brm\s+(-[a-zA-Z]*r[a-zA-Z]*f[a-zA-Z]*|-[a-zA-Z]*f[a-zA-Z]*r[a-zA-Z]*)\s+(/|~|\$HOME)\S*", re.IGNORECASE),
+    re.compile(r"\bmkfs(\.[a-z0-9]+)?\b", re.IGNORECASE),
+    re.compile(r"\bdd\b[^|]*\bof=/dev/", re.IGNORECASE),
+    re.compile(r">\s*/dev/sd[a-z]", re.IGNORECASE),
+    re.compile(r":\(\)\s*\{\s*:\|:&\s*\}\s*;:"),
+    re.compile(r"\b(shutdown|reboot|poweroff|halt)\b", re.IGNORECASE),
+    re.compile(r"\bchmod\s+-R\s+777\s+/", re.IGNORECASE),
+]
+
+
+def is_dangerous(command: str) -> bool:
+    return any(pattern.search(command) for pattern in DANGEROUS_PATTERNS)
+
+
 @dataclass
 class ReplayResult:
     steps: list[dict[str, Any]] = field(default_factory=list)
     executed: int = 0
     skipped: int = 0
+    blocked: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -39,6 +60,7 @@ def replay_session(
     execute: bool = False,
     kinds: Sequence[str] | None = None,
     timeout: float | None = 60.0,
+    allow_dangerous: bool = False,
 ) -> ReplayResult:
     result = ReplayResult()
     wanted = set(kinds) if kinds else None
@@ -48,6 +70,12 @@ def replay_session(
         det = action.details
         if action.kind == "cli":
             step: dict[str, Any] = {"seq": action.seq, "kind": "cli", "command": det.get("command", "")}
+            if execute and is_dangerous(det.get("command", "")) and not allow_dangerous:
+                step["blocked"] = True
+                step["exit_code"] = None
+                result.blocked.append(step)
+                result.steps.append(step)
+                continue
             if execute:
                 proc = subprocess.run(
                     det.get("command", ""),
@@ -91,8 +119,12 @@ def render_replay(result: ReplayResult, execute: bool = False) -> str:
     for step in result.steps:
         if step["kind"] == "cli":
             prefix = "RUN " if execute else "DRY "
+            if step.get("blocked"):
+                prefix = "BLOCKED "
             lines.append(f"\n## [{step['seq']}] {prefix}$ {step['command']}")
-            if execute:
+            if step.get("blocked"):
+                lines.append("(dangerous command not executed; pass --allow-dangerous to override)")
+            elif execute:
                 lines.append(f"exit={step.get('exit_code')}")
                 if step.get("stdout"):
                     lines.append("```\n" + step["stdout"].rstrip() + "\n```")

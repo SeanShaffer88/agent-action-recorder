@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - 2026-12-06
+
+### Added
+- Tamper-evident sessions: every record in a session file is hash-chained (SHA-256 over the previous record), and `aar verify <session>` checks the chain (exit 1 on tampering; legacy sessions without a chain are reported as unverifiable)
+- Dangerous-command guard: `replay --execute` and `run` refuse to execute commands matching dangerous patterns (`rm -rf` on absolute/home paths, `mkfs`, `dd of=/dev/…`, fork bombs, `shutdown`/`reboot`, …); override with `--allow-dangerous`. Blocked commands are still recorded and make `replay` exit 3 / `run` exit 3
+
 ## [1.3.0] - 2026-12-06
 
 ### Added
