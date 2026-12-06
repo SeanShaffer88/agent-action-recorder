@@ -22,18 +22,21 @@ jobs:
           Copy-Item -Path agent-trail/target/release/agent-trail.exe -Destination dist/AgentTrail/agent-trail.exe
           Copy-Item -Path agent-trail/README.md -Destination dist/AgentTrail/README.txt
           Compress-Archive -Path dist/AgentTrail/* -DestinationPath dist/AgentTrail-Portable.zip -Force
-      - name: Install WiX Toolset v3
+      - name: Ensure WiX Toolset v3 (preinstalled on windows runners)
         shell: pwsh
-        run: choco install wixtoolset --version=3.14.1 -y --no-progress
+        run: choco install wixtoolset -y --no-progress
       - name: Build MSI and Setup.exe (WiX)
         shell: pwsh
         run: |
-          $wix = (Get-ChildItem "C:\Program Files (x86)\WiX Toolset*\bin" -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
-          $env:Path += ";$wix"
-          candle.exe agent-trail/installer.wxs -out dist/installer.wixobj -arch x64
-          light.exe dist/installer.wixobj -out dist/AgentTrail-Setup.msi -ext WixUIExtension
-          candle.exe agent-trail/bundle.wxs -dMsiPath=dist/AgentTrail-Setup.msi -out dist/bundle.wixobj
-          light.exe dist/bundle.wixobj -out dist/AgentTrail-Setup.exe -ext WixBalExtension
+          $candle = Get-ChildItem "C:\Program Files (x86)\WiX Toolset*\bin\candle.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          $light = $candle -replace 'candle.exe$', 'light.exe'
+          & $candle agent-trail/installer.wxs -out dist/installer.wixobj -arch x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $light dist/installer.wixobj -out dist/AgentTrail-Setup.msi -ext WixUIExtension
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $candle agent-trail/bundle.wxs -dMsiPath=dist/AgentTrail-Setup.msi -out dist/bundle.wixobj
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $light dist/bundle.wixobj -out dist/AgentTrail-Setup.exe -ext WixBalExtension
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
