@@ -55,7 +55,19 @@ aar export <session> --format html -o audit.html    # standalone HTML audit repo
 aar export <session> --format json -o audit.json    # machine-readable export
 aar stats                                           # aggregate stats: actions by kind, CLI success rate
 aar delete <session> --yes                          # delete a session file
+aar prune --days 30                                 # dry-run delete of sessions older than 30 days
+aar prune --days 30 --yes                           # actually delete them
+aar watch ./src                                      # record file edits in a directory (Ctrl-C to stop)
+aar replay <session> --from 3 --to 7               # replay only actions 3-7
 ```
+
+## Watching file edits without API instrumentation
+
+`aar watch <dir>` polls a directory tree and records every create/write/delete as a `file` action in a live session — useful for agents whose edits you can't instrument directly. Ignored directories: `.git`, `__pycache__`, `.venv`, `node_modules`, and similar. In Python, use `FileWatcher(recorder, path)` with `poll_once()` / `record_changes()`.
+
+## Example
+
+See [examples/record_demo.py](examples/record_demo.py) for an end-to-end recording demo.
 
 `<session>` accepts a session id, an id prefix, or a file name. Replay is a dry-run unless `--execute` is passed, so audit trails are safe to inspect.
 

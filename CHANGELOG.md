@@ -5,6 +5,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-06
+
+### Added
+- `aar watch <dir>` records file create/write/delete events in a directory tree into a live session (Ctrl-C to stop); `FileWatcher` class in the Python API (`snapshot()`, `poll_once()`, `record_changes()`)
+- `aar prune --days N [--yes]` deletes sessions older than the cutoff (dry-run by default)
+- `aar replay --from N --to M` replays only a sequence-number range of a session
+- `examples/record_demo.py` end-to-end demo script
+
 ## [1.1.0] - 2026-12-06
 
 ### Added

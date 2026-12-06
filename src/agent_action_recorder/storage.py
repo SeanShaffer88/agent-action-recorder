@@ -3,8 +3,9 @@ from __future__ import annotations
 import json
 import os
 import re
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from .models import Action
 
@@ -96,6 +97,33 @@ def delete_session(ref: str, session_dir: Optional[Path] = None) -> Path:
     path = resolve_session(ref, session_dir)
     path.unlink()
     return path
+
+
+def _session_started(entry: Path) -> datetime:
+    try:
+        meta = next((r for r in iter_session_lines(entry) if r.get("type") == "session"), {})
+        started = meta.get("started_at", "")
+        if started:
+            return datetime.fromisoformat(started)
+    except (OSError, ValueError, json.JSONDecodeError):
+        pass
+    return datetime.fromtimestamp(entry.stat().st_mtime, tz=timezone.utc)
+
+
+def prune_sessions(session_dir: Optional[Path] = None, days: float = 30.0, dry_run: bool = False) -> Dict[str, List[str]]:
+    directory = Path(session_dir) if session_dir else default_session_dir()
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    pruned: List[str] = []
+    kept: List[str] = []
+    if directory.is_dir():
+        for entry in sorted(directory.glob("*.jsonl")):
+            if _session_started(entry) < cutoff:
+                if not dry_run:
+                    entry.unlink()
+                pruned.append(entry.name)
+            else:
+                kept.append(entry.name)
+    return {"pruned": pruned, "kept": kept, "cutoff": cutoff.isoformat(timespec="seconds")}
 
 
 def session_stats(session_dir: Optional[Path] = None) -> Dict[str, Any]:
