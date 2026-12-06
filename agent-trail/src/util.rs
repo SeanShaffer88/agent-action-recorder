@@ -57,15 +57,39 @@ pub fn redact_text(text: &str) -> String {
             i += ch_len;
         }
     }
-    for (key, value) in std::env::vars() {
+    for (key, value) in std::env::vars_os() {
+        let (Some(key), Some(value)) = (key.to_str(), value.to_str()) else { continue; };
         let sensitive_key = ["KEY", "TOKEN", "SECRET", "PASSWORD", "PASS"]
             .iter()
             .any(|k| key.to_uppercase().contains(k));
         if sensitive_key && value.len() >= 8 {
-            out = out.replace(&value, "[REDACTED]");
+            out = out.replace(value, "[REDACTED]");
         }
     }
     out
+}
+
+/// Scrub every string at the persistence boundary, including nested event details.
+pub fn redact_value(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::String(s) => *s = redact_text(s),
+        serde_json::Value::Array(values) => values.iter_mut().for_each(redact_value),
+        serde_json::Value::Object(values) => {
+            let original = std::mem::take(values);
+            for (key, mut value) in original {
+                let lower = key.to_ascii_lowercase();
+                if ["password", "passwd", "secret", "token", "api_key", "apikey", "private_key", "authorization"]
+                    .iter().any(|s| lower.contains(s))
+                {
+                    value = serde_json::Value::String("[REDACTED]".into());
+                } else {
+                    redact_value(&mut value);
+                }
+                values.insert(redact_text(&key), value);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn utf8_len(b: u8) -> usize {
@@ -92,10 +116,12 @@ fn match_secret_prefix(hay: &[u8]) -> Option<usize> {
     }
     if hay.starts_with(b"-----BEGIN ") {
         if let Some(end) = find_subslice(hay, b"-----END ") {
-            if let Some(end2) = find_subslice(&hay[end..], b"-----") {
-                return Some(end + end2 + 5);
+            if let Some(end2) = find_subslice(&hay[end + 9..], b"-----") {
+                return Some(end + 9 + end2 + 5);
             }
         }
+        // Truncated/private multiline blocks must fail closed.
+        return Some(hay.len());
     }
     None
 }

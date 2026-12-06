@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="AgentTrail" Language="1033" Version="0.1.0" Manufacturer="ProTechSean"
+  <Product Id="*" Name="AgentTrail" Language="1033" Version="0.1.1" Manufacturer="ProTechSean"
            UpgradeCode="A6F3C1D2-7B4E-4C5A-9E1F-2D3B4A5C6E7F">
     <Package InstallerVersion="200" Compressed="yes" InstallScope="perMachine" />
     <MajorUpgrade DowngradeErrorMessage="A newer version of AgentTrail is already installed." />

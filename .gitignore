@@ -6,4 +6,3 @@ dist/
 .pytest_cache/
 .venv/
 agent-trail/target/
-agent-trail/Cargo.lock

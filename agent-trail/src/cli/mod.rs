@@ -1,13 +1,14 @@
 use std::path::PathBuf;
-use std::sync::mpsc::channel;
+use std::sync::mpsc::{sync_channel, RecvTimeoutError};
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
 use crate::capture::events::{ActionEvent, ActionKind};
 use crate::capture::gui_input::GuiEvent;
 use crate::capture::process::run_captured;
-use crate::capture::recorder::{default_session_dir, list_session_files, load_events, Recorder};
+use crate::capture::recorder::{default_session_dir, list_session_files, load_events, verify_session, Recorder};
 use crate::capture::watcher::FileWatcher;
 use crate::export;
-use crate::snapshot::store::{create_checkpoint, load_manifest, rollback_to_checkpoint, snapshot_root};
+use crate::snapshot::store::{create_checkpoint, load_manifest, rollback_to_checkpoint, snapshot_root, validate_checkpoint};
 use crate::timeline::{self, Filter, SessionSummary};
 use crate::util::unix_millis_now;
 
@@ -113,56 +114,85 @@ fn cmd_record(args: &[String], opts: &CliOptions) -> i32 {
     };
     eprintln!("[recording session {} -> {}]", rec.session_id, path.display());
 
-    let (tx, rx) = channel::<ActionEvent>();
+    let (tx, rx) = sync_channel::<ActionEvent>(1024);
     let session_id = rec.session_id.clone();
-    let ws_for_watcher = ws_path.clone();
-    let watcher_handle = ws_for_watcher.map(|ws| {
+    let stop = Arc::new(AtomicBool::new(false));
+    // Establish the baseline before starting the child command.
+    let watcher_handle = ws_path.as_ref().map(|ws| {
+        let mut watcher = FileWatcher::new(ws);
+        watcher.snapshot();
         let tx2 = tx.clone();
+        let stop = stop.clone();
         std::thread::spawn(move || {
-            let mut seq = 1_000_000u64;
-            let mut watcher = FileWatcher::new(&ws);
-            watcher.snapshot();
+            let mut seq = 0;
             loop {
-                watcher.emit_changes(&session_id, &mut seq, &tx2);
+                watcher.emit_changes(&session_id, &mut seq, &tx2)?;
+                if stop.load(Ordering::Acquire) { break; }
                 std::thread::sleep(std::time::Duration::from_millis(500));
             }
+            Ok::<_, std::io::Error>(())
         })
     });
+    drop(tx);
 
-    let (gui_tx, gui_rx) = channel::<GuiEvent>();
+    let (gui_tx, gui_rx) = sync_channel::<GuiEvent>(1024);
     let gui_enabled = has_flag(&flags, "--gui-input");
-    if gui_enabled {
-        let _ = crate::capture::gui_input::start_input_hooks(gui_tx);
-    }
-
-    let result = run_captured(&command, ws_path.as_deref(), flag_value(&flags, "--timeout").and_then(|t| t.parse().ok()));
-    let seq = rec.action_count() + 1;
-    let _ = rec.emit(ActionEvent::command(&rec.session_id, seq, &result.command, &result.cwd, result.exit_code, &result.stdout, &result.stderr, result.duration_ms));
-
-    let mut seq = rec.action_count();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(800);
-    while std::time::Instant::now() < deadline {
-        match rx.try_recv() {
-            Ok(ev) => {
-                seq += 1;
-                let mut ev = ev;
-                ev.seq = seq;
-                let _ = rec.emit(ev);
+    let mut hooks = if gui_enabled {
+        match crate::capture::gui_input::start_input_hooks(gui_tx) {
+            Ok(hooks) => Some(hooks),
+            Err(_) => {
+                stop.store(true, Ordering::Release);
+                if let Some(handle) = watcher_handle { let _ = handle.join(); }
+                eprintln!("GUI capture unavailable; command was not started");
+                return 1;
             }
-            Err(_) => std::thread::sleep(std::time::Duration::from_millis(50)),
         }
+    } else { None };
+    let (result_tx, result_rx) = sync_channel(1);
+    let command_ws = ws_path.clone();
+    let timeout = flag_value(&flags, "--timeout").and_then(|t| t.parse().ok());
+    let runner = std::thread::spawn(move || {
+        let _ = result_tx.send(run_captured(&command, command_ws.as_deref(), timeout));
+    });
+    let mut capture_ok = true;
+    let result = loop {
+        // Consume capture events while the command runs; no unbounded queue.
+        while let Ok(ev) = rx.try_recv() { capture_ok &= rec.emit(ev).is_ok(); }
+        while let Ok(ev) = gui_rx.try_recv() {
+            let ev = ev.redacted();
+            capture_ok &= rec.emit(ActionEvent::gui(&rec.session_id, 0, &ev.event, &ev.target, None)).is_ok();
+        }
+        match result_rx.recv_timeout(std::time::Duration::from_millis(20)) {
+            Ok(result) => break Some(result),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break None,
+        }
+    };
+    let _ = runner.join();
+    stop.store(true, Ordering::Release);
+    if let Some(handle) = watcher_handle {
+        capture_ok &= matches!(handle.join(), Ok(Ok(())));
     }
+    if let Some(hooks) = hooks.as_mut() { capture_ok &= hooks.stop().is_ok(); }
+    while let Ok(ev) = rx.try_recv() { capture_ok &= rec.emit(ev).is_ok(); }
     while let Ok(ev) = gui_rx.try_recv() {
-        seq += 1;
         let r = ev.redacted();
-        let _ = rec.emit(ActionEvent::gui(&rec.session_id, seq, &r.event, &r.target, r.text.as_deref()));
+        capture_ok &= rec.emit(ActionEvent::gui(&rec.session_id, 0, &r.event, &r.target, None)).is_ok();
     }
-    drop(watcher_handle);
-    let _ = rec.close();
+    let Some(result) = result else {
+        eprintln!("command capture worker failed");
+        return 1;
+    };
+    capture_ok &= rec.emit(ActionEvent::command(&rec.session_id, 0, &result.command, &result.cwd, result.exit_code, &result.stdout, &result.stderr, result.duration_ms)).is_ok();
+    capture_ok &= rec.close().is_ok();
+    if !capture_ok {
+        eprintln!("capture incomplete; session could not be fully recorded");
+        return 1;
+    }
     print!("{}", result.stdout);
     eprint!("{}", result.stderr);
     eprintln!("[recorded in {}]", path.display());
-    result.exit_code.unwrap_or(1)
+    if result.timed_out { 124 } else { result.exit_code.unwrap_or(1) }
 }
 
 fn cmd_run(args: &[String], opts: &CliOptions) -> i32 {
@@ -170,9 +200,15 @@ fn cmd_run(args: &[String], opts: &CliOptions) -> i32 {
         eprintln!("run requires a command");
         return 2;
     }
-    let command = args.join(" ");
-    let name = flag_value(args, "--name").unwrap_or_else(|| "run".into());
-    let cwd = flag_value(args, "--cwd").map(PathBuf::from);
+    let split = args.iter().position(|arg| matches!(arg.as_str(), "--name" | "--cwd" | "--timeout")).unwrap_or(args.len());
+    let command = args[..split].join(" ");
+    if command.is_empty() {
+        eprintln!("run requires a command before its options");
+        return 2;
+    }
+    let flags = &args[split..];
+    let name = flag_value(flags, "--name").unwrap_or_else(|| "run".into());
+    let cwd = flag_value(flags, "--cwd").map(PathBuf::from);
     let mut rec = Recorder::new(Some(opts.dir.clone()), Some(&name), "agent-trail-cli", None);
     let path = match rec.start() {
         Ok(p) => p,
@@ -181,13 +217,15 @@ fn cmd_run(args: &[String], opts: &CliOptions) -> i32 {
             return 1;
         }
     };
-    let result = run_captured(&command, cwd.as_deref(), flag_value(args, "--timeout").and_then(|t| t.parse().ok()));
-    let _ = rec.emit(ActionEvent::command(&rec.session_id, 1, &result.command, &result.cwd, result.exit_code, &result.stdout, &result.stderr, result.duration_ms));
-    let _ = rec.close();
+    let result = run_captured(&command, cwd.as_deref(), flag_value(flags, "--timeout").and_then(|t| t.parse().ok()));
+    if rec.emit(ActionEvent::command(&rec.session_id, 1, &result.command, &result.cwd, result.exit_code, &result.stdout, &result.stderr, result.duration_ms)).is_err() || rec.close().is_err() {
+        eprintln!("session recording failed");
+        return 1;
+    }
     print!("{}", result.stdout);
     eprint!("{}", result.stderr);
     eprintln!("[recorded in {}]", path.display());
-    result.exit_code.unwrap_or(1)
+    if result.timed_out { 124 } else { result.exit_code.unwrap_or(1) }
 }
 
 fn cmd_watch(args: &[String], opts: &CliOptions) -> i32 {
@@ -396,6 +434,10 @@ fn cmd_rollback(args: &[String], opts: &CliOptions) -> i32 {
         }
     };
     if !has_flag(args, "--yes") {
+        if let Err(e) = validate_checkpoint(&PathBuf::from(&ws), &manifest) {
+            eprintln!("checkpoint validation failed: {e}");
+            return 1;
+        }
         println!("dry-run: would restore {} files and delete files not in checkpoint '{}' in {}", manifest.files.len(), manifest.label, ws);
         println!("re-run with --yes to apply");
         return 0;
@@ -439,19 +481,14 @@ fn cmd_export(args: &[String], opts: &CliOptions) -> i32 {
 
 fn cmd_verify(args: &[String], opts: &CliOptions) -> i32 {
     let Some(session) = resolve_session_arg(args, opts) else { return 2 };
-    let mut last_seq = 0u64;
-    let mut ok = true;
-    for ev in &session.events {
-        if ev.seq <= last_seq {
-            eprintln!("seq order violation at seq {}", ev.seq);
-            ok = false;
+    match verify_session(&session.path) {
+        Ok(count) => {
+            println!("{}: OK ({count} events, complete session structure valid; not cryptographic authentication)", session.path.display());
+            0
         }
-        last_seq = ev.seq;
-    }
-    if ok {
-        println!("{}: OK ({} events, seq order valid)", session.path.display(), session.events.len());
-        0
-    } else {
-        1
+        Err(e) => {
+            eprintln!("session verification failed: {e}");
+            1
+        }
     }
 }
