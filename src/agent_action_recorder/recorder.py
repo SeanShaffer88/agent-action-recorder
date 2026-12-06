@@ -8,7 +8,8 @@ import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Pattern, Tuple
+from re import Pattern
+from typing import Any
 
 from .models import FILE_OPERATIONS, GUI_EVENTS, Action, session_header, utc_now_iso
 from .redact import redact_text
@@ -20,12 +21,12 @@ MAX_CONTENT_CHARS = 20000
 class ActionRecorder:
     def __init__(
         self,
-        session_dir: Optional[Path] = None,
-        session_name: Optional[str] = None,
+        session_dir: Path | None = None,
+        session_name: str | None = None,
         agent: str = "unknown-agent",
         redact: bool = True,
-        extra_redact_patterns: Optional[List[Tuple[Pattern[str], str]]] = None,
-        metadata: Optional[Dict[str, Any]] = None,
+        extra_redact_patterns: list[tuple[Pattern[str], str]] | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> None:
         self.session_dir = Path(session_dir) if session_dir else default_session_dir()
         self.session_id = uuid.uuid4().hex[:12]
@@ -35,7 +36,7 @@ class ActionRecorder:
         self.redact_enabled = redact
         self.extra_redact_patterns = extra_redact_patterns or []
         self.metadata = metadata or {}
-        self.session_path: Optional[Path] = None
+        self.session_path: Path | None = None
         self._seq = 0
         self._started_at: str = ""
         self._lock = threading.Lock()
@@ -45,14 +46,14 @@ class ActionRecorder:
         self.session_dir.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_%f")[:-3]
         self.session_path = session_path_for(self.session_dir, self.session_name, self.session_id, stamp)
-        self._fh = open(self.session_path, "a", encoding="utf-8")
+        self._fh = open(self.session_path, "a", encoding="utf-8")  # noqa: SIM115 - session file stays open for the session lifetime
         self._started_at = utc_now_iso()
         header = session_header(self.session_id, self.session_name, self.agent, self.metadata)
         self._fh.write(json.dumps(header, ensure_ascii=False, default=str) + "\n")
         self._fh.flush()
         return self.session_path
 
-    def __enter__(self) -> "ActionRecorder":
+    def __enter__(self) -> ActionRecorder:  # noqa: PYI034 - typing.Self requires Python 3.11+
         self.start()
         return self
 
@@ -84,7 +85,7 @@ class ActionRecorder:
             self._fh.flush()
         return action
 
-    def _clean(self, text: Optional[str]) -> Optional[str]:
+    def _clean(self, text: str | None) -> str | None:
         if not self.redact_enabled:
             return text
         return redact_text(text, self.extra_redact_patterns)
@@ -98,15 +99,15 @@ class ActionRecorder:
     def log_gui(
         self,
         event: str,
-        target: Optional[str] = None,
-        text: Optional[str] = None,
-        coords: Optional[Tuple[int, int]] = None,
-        screenshot: Optional[str] = None,
+        target: str | None = None,
+        text: str | None = None,
+        coords: tuple[int, int] | None = None,
+        screenshot: str | None = None,
         **details: Any,
     ) -> Action:
         if event not in GUI_EVENTS:
             raise ValueError(f"unknown gui event: {event!r} (expected one of {GUI_EVENTS})")
-        det: Dict[str, Any] = dict(details)
+        det: dict[str, Any] = dict(details)
         if target is not None:
             det["target"] = target
         if text is not None:
@@ -124,15 +125,15 @@ class ActionRecorder:
         self,
         path: str,
         operation: str,
-        before: Optional[str] = None,
-        after: Optional[str] = None,
+        before: str | None = None,
+        after: str | None = None,
         capture: bool = False,
         max_content: int = MAX_CONTENT_CHARS,
         **details: Any,
     ) -> Action:
         if operation not in FILE_OPERATIONS:
             raise ValueError(f"unknown file operation: {operation!r} (expected one of {FILE_OPERATIONS})")
-        det: Dict[str, Any] = {"path": str(path), "operation": operation}
+        det: dict[str, Any] = {"path": str(path), "operation": operation}
         det.update(details)
         p = Path(path).expanduser()
         if capture:
@@ -163,14 +164,14 @@ class ActionRecorder:
     def log_cli(
         self,
         command: str,
-        cwd: Optional[str] = None,
-        exit_code: Optional[int] = None,
+        cwd: str | None = None,
+        exit_code: int | None = None,
         stdout: str = "",
         stderr: str = "",
-        duration_ms: Optional[float] = None,
+        duration_ms: float | None = None,
         **details: Any,
     ) -> Action:
-        det: Dict[str, Any] = {
+        det: dict[str, Any] = {
             "command": self._clean(command),
             "cwd": cwd,
             "exit_code": exit_code,
@@ -184,11 +185,11 @@ class ActionRecorder:
     def run(
         self,
         command: str,
-        cwd: Optional[str] = None,
+        cwd: str | None = None,
         shell: bool = True,
-        timeout: Optional[float] = None,
-        env: Optional[Dict[str, str]] = None,
-    ) -> Dict[str, Any]:
+        timeout: float | None = None,
+        env: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
         started = time.perf_counter()
         timed_out = False
         try:
@@ -200,6 +201,7 @@ class ActionRecorder:
                 capture_output=True,
                 text=True,
                 timeout=timeout,
+                check=False,
             )
             exit_code = proc.returncode
             stdout = proc.stdout or ""

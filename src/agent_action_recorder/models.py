@@ -4,7 +4,7 @@ import json
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from typing import Any
 
 KINDS = ("gui", "file", "cli", "note")
 
@@ -20,7 +20,7 @@ def utc_now_iso() -> str:
 class Action:
     kind: str
     summary: str
-    details: Dict[str, Any] = field(default_factory=dict)
+    details: dict[str, Any] = field(default_factory=dict)
     seq: int = 0
     timestamp: str = ""
     action_id: str = ""
@@ -33,7 +33,7 @@ class Action:
         if not self.action_id:
             self.action_id = uuid.uuid4().hex[:12]
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "action_id": self.action_id,
             "seq": self.seq,
@@ -44,7 +44,7 @@ class Action:
         }
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "Action":
+    def from_dict(cls, data: dict[str, Any]) -> Action:
         return cls(
             kind=data["kind"],
             summary=data.get("summary", ""),
@@ -58,8 +58,8 @@ class Action:
         return json.dumps(self.to_dict(), ensure_ascii=False, default=str)
 
 
-def session_header(session_id: str, name: str, agent: str, extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    header: Dict[str, Any] = {
+def session_header(session_id: str, name: str, agent: str, extra: dict[str, Any] | None = None) -> dict[str, Any]:
+    header: dict[str, Any] = {
         "type": "session",
         "session_id": session_id,
         "name": name,

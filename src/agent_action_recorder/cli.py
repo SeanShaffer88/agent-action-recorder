@@ -4,17 +4,21 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import List, Optional
 
+from .config import resolve_session_dir
 from .diff import diff_sessions, render_diff
 from .recorder import ActionRecorder
 from .replay import export_html, export_json, export_markdown, format_timeline, render_replay, replay_session
-from .storage import default_session_dir, delete_session, list_sessions, load_session, prune_sessions, resolve_session, session_stats
+from .serve import serve
+from .storage import delete_session, list_sessions, load_session, prune_sessions, resolve_session, session_stats
 from .watch import FileWatcher
 
 
 def _add_dir_arg(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--dir", type=Path, default=None, help="session directory (default: $AAR_SESSION_DIR or ~/.agent-action-recorder/sessions)")
+    parser.add_argument(
+        "--dir", type=Path, default=None,
+        help="session directory (default: config file, then $AAR_SESSION_DIR, then ~/.agent-action-recorder/sessions)",
+    )
 
 
 def cmd_list(args: argparse.Namespace) -> int:
@@ -32,7 +36,8 @@ def cmd_show(args: argparse.Namespace) -> int:
     path = resolve_session(args.session, args.dir)
     session = load_session(path)
     if args.json:
-        print(json.dumps({"meta": session["meta"], "actions": [a.to_dict() for a in session["actions"]]}, ensure_ascii=False, indent=2, default=str))
+        payload = {"meta": session["meta"], "actions": [a.to_dict() for a in session["actions"]]}
+        print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))
         return 0
     meta = session["meta"]
     print(f"Session: {meta.get('name')}  (id={meta.get('session_id')}, agent={meta.get('agent')})")
@@ -47,7 +52,10 @@ def cmd_replay(args: argparse.Namespace) -> int:
     session = load_session(path)
     actions = session["actions"]
     if args.from_seq is not None or args.to_seq is not None:
-        actions = [a for a in actions if (args.from_seq is None or a.seq >= args.from_seq) and (args.to_seq is None or a.seq <= args.to_seq)]
+        actions = [
+            a for a in actions
+            if (args.from_seq is None or a.seq >= args.from_seq) and (args.to_seq is None or a.seq <= args.to_seq)
+        ]
     kinds = args.kind.split(",") if args.kind else None
     result = replay_session(actions, execute=args.execute, kinds=kinds, timeout=args.timeout)
     print(render_replay(result, execute=args.execute))
@@ -123,6 +131,18 @@ def cmd_prune(args: argparse.Namespace) -> int:
     print(f"{len(result['pruned'])} session(s) {mode}, {len(result['kept'])} kept.")
     if not args.yes and result["pruned"]:
         print("Re-run with --yes to actually delete.", file=sys.stderr)
+    return 0
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    url, server = serve(args.dir, host=args.host, port=args.port)
+    print(f"Serving audit dashboard at {url} (local only) — Ctrl-C to stop.")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopped server.")
+    finally:
+        server.server_close()
     return 0
 
 
@@ -203,6 +223,12 @@ def build_parser() -> argparse.ArgumentParser:
     _add_dir_arg(p_prune)
     p_prune.set_defaults(func=cmd_prune)
 
+    p_serve = sub.add_parser("serve", help="serve a local-only web dashboard of recorded sessions (127.0.0.1)")
+    p_serve.add_argument("--host", default="127.0.0.1", help="bind host (default: 127.0.0.1, loopback only)")
+    p_serve.add_argument("--port", type=int, default=8765, help="port (default: 8765)")
+    _add_dir_arg(p_serve)
+    p_serve.set_defaults(func=cmd_serve)
+
     p_run = sub.add_parser("run", help="run a single CLI command and record it in a new session")
     p_run.add_argument("command", help="command to execute and record")
     p_run.add_argument("--name", default=None, help="session name")
@@ -216,9 +242,11 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if getattr(args, "dir", None) is None:
+        args.dir = resolve_session_dir(None)
     try:
         return args.func(args)
     except FileNotFoundError as exc:

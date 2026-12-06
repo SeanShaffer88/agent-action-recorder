@@ -3,9 +3,10 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any
 
 from .models import Action
 
@@ -28,18 +29,18 @@ def session_path_for(session_dir: Path, name: str, session_id: str, started_stam
     return Path(session_dir) / f"{started_stamp}_{slugify(name)}_{session_id}.jsonl"
 
 
-def iter_session_lines(path: Path) -> Iterator[Dict[str, Any]]:
-    with open(path, "r", encoding="utf-8") as fh:
-        for line in fh:
-            line = line.strip()
+def iter_session_lines(path: Path) -> Iterator[dict[str, Any]]:
+    with open(path, encoding="utf-8") as fh:
+        for raw_line in fh:
+            line = raw_line.strip()
             if line:
                 yield json.loads(line)
 
 
-def load_session(path: Path) -> Dict[str, Any]:
-    meta: Dict[str, Any] = {}
-    end: Dict[str, Any] = {}
-    actions: List[Action] = []
+def load_session(path: Path) -> dict[str, Any]:
+    meta: dict[str, Any] = {}
+    end: dict[str, Any] = {}
+    actions: list[Action] = []
     for record in iter_session_lines(path):
         rtype = record.get("type")
         if rtype == "session":
@@ -56,12 +57,12 @@ def load_session(path: Path) -> Dict[str, Any]:
 
 
 def list_sessions(
-    session_dir: Optional[Path] = None,
-    agent: Optional[str] = None,
-    kind: Optional[str] = None,
-) -> List[Dict[str, Any]]:
+    session_dir: Path | None = None,
+    agent: str | None = None,
+    kind: str | None = None,
+) -> list[dict[str, Any]]:
     directory = Path(session_dir) if session_dir else default_session_dir()
-    sessions: List[Dict[str, Any]] = []
+    sessions: list[dict[str, Any]] = []
     if not directory.is_dir():
         return sessions
     for entry in sorted(directory.glob("*.jsonl"), reverse=True):
@@ -71,7 +72,7 @@ def list_sessions(
             continue
         meta = loaded["meta"]
         actions = loaded["actions"]
-        kinds: Dict[str, int] = {}
+        kinds: dict[str, int] = {}
         for action in actions:
             kinds[action.kind] = kinds.get(action.kind, 0) + 1
         sessions.append(
@@ -93,7 +94,7 @@ def list_sessions(
     return sessions
 
 
-def delete_session(ref: str, session_dir: Optional[Path] = None) -> Path:
+def delete_session(ref: str, session_dir: Path | None = None) -> Path:
     path = resolve_session(ref, session_dir)
     path.unlink()
     return path
@@ -110,11 +111,11 @@ def _session_started(entry: Path) -> datetime:
     return datetime.fromtimestamp(entry.stat().st_mtime, tz=timezone.utc)
 
 
-def prune_sessions(session_dir: Optional[Path] = None, days: float = 30.0, dry_run: bool = False) -> Dict[str, List[str]]:
+def prune_sessions(session_dir: Path | None = None, days: float = 30.0, dry_run: bool = False) -> dict[str, list[str]]:
     directory = Path(session_dir) if session_dir else default_session_dir()
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
-    pruned: List[str] = []
-    kept: List[str] = []
+    pruned: list[str] = []
+    kept: list[str] = []
     if directory.is_dir():
         for entry in sorted(directory.glob("*.jsonl")):
             if _session_started(entry) < cutoff:
@@ -126,9 +127,9 @@ def prune_sessions(session_dir: Optional[Path] = None, days: float = 30.0, dry_r
     return {"pruned": pruned, "kept": kept, "cutoff": cutoff.isoformat(timespec="seconds")}
 
 
-def session_stats(session_dir: Optional[Path] = None) -> Dict[str, Any]:
+def session_stats(session_dir: Path | None = None) -> dict[str, Any]:
     sessions = list_sessions(session_dir)
-    kinds: Dict[str, int] = {}
+    kinds: dict[str, int] = {}
     cli_total = 0
     cli_failed = 0
     started = ""
@@ -161,12 +162,12 @@ def session_stats(session_dir: Optional[Path] = None) -> Dict[str, Any]:
     }
 
 
-def resolve_session(ref: str, session_dir: Optional[Path] = None) -> Path:
+def resolve_session(ref: str, session_dir: Path | None = None) -> Path:
     candidate = Path(ref).expanduser()
     if candidate.is_file():
         return candidate
     directory = Path(session_dir) if session_dir else default_session_dir()
-    matches: List[Path] = []
+    matches: list[Path] = []
     if directory.is_dir():
         for entry in directory.glob("*.jsonl"):
             if ref in entry.name or ref == entry.stem:

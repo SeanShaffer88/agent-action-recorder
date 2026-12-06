@@ -1,7 +1,6 @@
 import json
 import time
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 from agent_action_recorder import ActionRecorder, FileWatcher
 from agent_action_recorder.cli import main

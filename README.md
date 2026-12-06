@@ -59,7 +59,22 @@ aar prune --days 30                                 # dry-run delete of sessions
 aar prune --days 30 --yes                           # actually delete them
 aar watch ./src                                      # record file edits in a directory (Ctrl-C to stop)
 aar replay <session> --from 3 --to 7               # replay only actions 3-7
+aar serve --port 8765                               # local-only web dashboard at http://127.0.0.1:8765
 ```
+
+## Configuration
+
+Defaults can be set in `~/.agent-action-recorder/config.json` (override the path with `$AAR_CONFIG`):
+
+```json
+{"session_dir": "/var/log/agent-sessions", "agent": "my-agent", "redact": true}
+```
+
+Resolution order for the session directory: `--dir` flag > config `session_dir` > `$AAR_SESSION_DIR` > `~/.agent-action-recorder/sessions`.
+
+## Web dashboard
+
+`aar serve` starts a dashboard bound to `127.0.0.1` only (never exposed beyond loopback) that lists all sessions and shows each session's full timeline with CLI output, file diffs, and GUI events.
 
 ## Watching file edits without API instrumentation
 

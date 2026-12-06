@@ -16,8 +16,8 @@ def _make_session(tmp_path, name, commands):
 
 
 def test_diff_identical_sessions(tmp_path, capsys):
-    p1 = _make_session(tmp_path, "run1", ["echo same"])
-    p2 = _make_session(tmp_path, "run2", ["echo same"])
+    _make_session(tmp_path, "run1", ["echo same"])
+    _make_session(tmp_path, "run2", ["echo same"])
     assert main(["diff", "run1", "run2", "--dir", str(tmp_path)]) == 0
     out = capsys.readouterr().out
     assert "identical" in out

@@ -13,7 +13,8 @@ pytest
 
 ## Guidelines
 
-- Keep the library stdlib-only at runtime; add test/build tooling only as dev dependencies.
+- Keep the library stdlib-only at runtime; add test/build tooling only as dev dependencies (`pip install .[dev]`).
+- Run `ruff check .` and `pytest` before opening a PR; CI enforces both (plus the build check).
 - Follow the existing style: src layout, dataclasses for models, argparse subcommands in `cli.py`.
 - Every new feature needs tests in `tests/` and a line in `CHANGELOG.md` under an `Unreleased` section.
 - Update `README.md` when user-facing behavior changes.

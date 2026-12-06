@@ -1,7 +1,5 @@
 import json
 
-import pytest
-
 from agent_action_recorder import ActionRecorder
 from agent_action_recorder.cli import main
 from agent_action_recorder.replay import export_html
@@ -12,7 +10,7 @@ def test_session_end_marker_written(tmp_path):
     with ActionRecorder(session_dir=tmp_path, session_name="endmark") as rec:
         rec.run("echo hi")
         rec.note("done")
-    lines = [json.loads(l) for l in rec.session_path.read_text().splitlines() if l.strip()]
+    lines = [json.loads(line) for line in rec.session_path.read_text().splitlines() if line.strip()]
     assert lines[0]["type"] == "session"
     assert lines[-1]["type"] == "session_end"
     assert lines[-1]["action_count"] == 2
@@ -88,7 +86,6 @@ def test_cli_export_html(tmp_path, capsys):
 def test_cli_export_bad_format(tmp_path, capsys):
     main(["run", "echo x", "--dir", str(tmp_path), "--name", "bf"])
     capsys.readouterr()
-    import argparse
     from agent_action_recorder.cli import build_parser
     parser = build_parser()
     args = parser.parse_args(["export", "bf", "--dir", str(tmp_path), "--format", "markdown", "-o", str(tmp_path / "o.md")])
