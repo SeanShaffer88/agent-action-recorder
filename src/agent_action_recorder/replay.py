@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -167,4 +168,75 @@ def export_markdown(session: Dict[str, Any], out_path: Path) -> Path:
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(lines), encoding="utf-8")
+    return out
+
+
+def export_html(session: Dict[str, Any], out_path: Path) -> Path:
+    meta = session.get("meta", {})
+    actions = session.get("actions", [])
+    e = html.escape
+    rows = []
+    for a in actions:
+        rows.append(
+            "<tr>"
+            f"<td>{a.seq}</td><td>{e(a.timestamp)}</td><td>{e(a.kind)}</td><td>{e(a.summary)}</td>"
+            "</tr>"
+        )
+    sections = []
+    for a in actions:
+        det = a.details
+        body = [f"<p><strong>[{a.seq}] {e(a.kind)}:</strong> {e(a.summary)}</p>",
+                f"<p class='meta'>timestamp: {e(a.timestamp)} &middot; action_id: <code>{e(a.action_id)}</code></p>"]
+        if a.kind == "cli":
+            body.append(f"<p>exit_code: {det.get('exit_code')} &middot; duration_ms: {det.get('duration_ms')}</p>")
+            if det.get("stdout"):
+                body.append(f"<h4>stdout</h4><pre>{e(det['stdout'])}</pre>")
+            if det.get("stderr"):
+                body.append(f"<h4>stderr</h4><pre>{e(det['stderr'])}</pre>")
+        elif a.kind == "file" and det.get("diff"):
+            body.append(f"<h4>diff</h4><pre class='diff'>{e(det['diff'])}</pre>")
+        elif a.kind == "gui":
+            bits = [f"{k}: {e(str(det[k]))}" for k in ("target", "text", "coords", "screenshot") if det.get(k) is not None]
+            if bits:
+                body.append("<p>" + " &middot; ".join(bits) + "</p>")
+        sections.append("<section>" + "\n".join(body) + "</section>")
+    document = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Agent Action Audit Trail: {e(str(meta.get('name', 'session')))}</title>
+<style>
+body {{ font-family: -apple-system, Segoe UI, sans-serif; margin: 2rem auto; max-width: 960px; color: #1a1a1a; }}
+table {{ border-collapse: collapse; width: 100%; margin-bottom: 2rem; }}
+th, td {{ border: 1px solid #ddd; padding: 6px 10px; text-align: left; font-size: 0.9rem; }}
+th {{ background: #f4f4f4; }}
+section {{ border: 1px solid #e2e2e2; border-radius: 6px; padding: 0.5rem 1rem; margin-bottom: 1rem; }}
+pre {{ background: #f6f8fa; padding: 0.75rem; border-radius: 6px; overflow-x: auto; font-size: 0.85rem; }}
+pre.diff {{ background: #fff8f0; }}
+.meta {{ color: #666; font-size: 0.8rem; }}
+h1 {{ font-size: 1.4rem; }}
+</style>
+</head>
+<body>
+<h1>Agent Action Audit Trail: {e(str(meta.get('name', 'session')))}</h1>
+<ul>
+<li>Session ID: <code>{e(str(meta.get('session_id', '')))}</code></li>
+<li>Agent: {e(str(meta.get('agent', 'unknown')))}</li>
+<li>Started: {e(str(meta.get('started_at', '')))}</li>
+<li>Ended: {e(str(meta.get('ended_at', '')))}</li>
+<li>Actions: {len(actions)}</li>
+</ul>
+<h2>Timeline</h2>
+<table>
+<tr><th>#</th><th>Timestamp</th><th>Kind</th><th>Summary</th></tr>
+{''.join(rows)}
+</table>
+<h2>Details</h2>
+{''.join(sections)}
+</body>
+</html>
+"""
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(document, encoding="utf-8")
     return out

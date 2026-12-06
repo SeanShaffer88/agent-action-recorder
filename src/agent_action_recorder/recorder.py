@@ -37,6 +37,7 @@ class ActionRecorder:
         self.metadata = metadata or {}
         self.session_path: Optional[Path] = None
         self._seq = 0
+        self._started_at: str = ""
         self._lock = threading.Lock()
         self._fh = None
 
@@ -45,6 +46,7 @@ class ActionRecorder:
         stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_%f")[:-3]
         self.session_path = session_path_for(self.session_dir, self.session_name, self.session_id, stamp)
         self._fh = open(self.session_path, "a", encoding="utf-8")
+        self._started_at = utc_now_iso()
         header = session_header(self.session_id, self.session_name, self.agent, self.metadata)
         self._fh.write(json.dumps(header, ensure_ascii=False, default=str) + "\n")
         self._fh.flush()
@@ -60,6 +62,14 @@ class ActionRecorder:
     def close(self) -> None:
         with self._lock:
             if self._fh is not None:
+                ended_at = utc_now_iso()
+                end_marker = {
+                    "type": "session_end",
+                    "session_id": self.session_id,
+                    "ended_at": ended_at,
+                    "action_count": self._seq,
+                }
+                self._fh.write(json.dumps(end_marker, ensure_ascii=False, default=str) + "\n")
                 self._fh.flush()
                 self._fh.close()
                 self._fh = None
@@ -219,4 +229,4 @@ class ActionRecorder:
 
     @property
     def started_at(self) -> str:
-        return utc_now_iso()
+        return self._started_at or utc_now_iso()

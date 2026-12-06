@@ -107,9 +107,10 @@ def test_session_file_is_jsonl(tmp_path):
         rec.note("one")
         rec.note("two")
     lines = rec.session_path.read_text(encoding="utf-8").strip().splitlines()
-    assert len(lines) == 3
+    assert len(lines) == 4
     assert json.loads(lines[0])["type"] == "session"
     assert json.loads(lines[1])["kind"] == "note"
+    assert json.loads(lines[3])["type"] == "session_end"
 
 
 def test_list_sessions(tmp_path):
