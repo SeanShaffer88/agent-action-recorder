@@ -9,7 +9,8 @@ from typing import List, Optional
 from .diff import diff_sessions, render_diff
 from .recorder import ActionRecorder
 from .replay import export_html, export_json, export_markdown, format_timeline, render_replay, replay_session
-from .storage import default_session_dir, delete_session, list_sessions, load_session, resolve_session, session_stats
+from .storage import default_session_dir, delete_session, list_sessions, load_session, prune_sessions, resolve_session, session_stats
+from .watch import FileWatcher
 
 
 def _add_dir_arg(parser: argparse.ArgumentParser) -> None:
@@ -44,8 +45,11 @@ def cmd_show(args: argparse.Namespace) -> int:
 def cmd_replay(args: argparse.Namespace) -> int:
     path = resolve_session(args.session, args.dir)
     session = load_session(path)
+    actions = session["actions"]
+    if args.from_seq is not None or args.to_seq is not None:
+        actions = [a for a in actions if (args.from_seq is None or a.seq >= args.from_seq) and (args.to_seq is None or a.seq <= args.to_seq)]
     kinds = args.kind.split(",") if args.kind else None
-    result = replay_session(session["actions"], execute=args.execute, kinds=kinds, timeout=args.timeout)
+    result = replay_session(actions, execute=args.execute, kinds=kinds, timeout=args.timeout)
     print(render_replay(result, execute=args.execute))
     return 0 if result.ok else 1
 
@@ -96,6 +100,32 @@ def cmd_delete(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_watch(args: argparse.Namespace) -> int:
+    root = Path(args.path).expanduser()
+    with ActionRecorder(session_dir=args.dir, session_name=args.name, agent=args.agent) as rec:
+        watcher = FileWatcher(rec, root, interval=args.interval)
+        watcher.snapshot()
+        print(f"Watching {root} (interval {args.interval}s) — recording file changes to {rec.session_path}")
+        print("Press Ctrl-C to stop.")
+        try:
+            watcher.run_forever(on_change=lambda changes: [print(f"  {op:<7} {rel}") for rel, op in changes])
+        except KeyboardInterrupt:
+            print("\nStopped watching.")
+    return 0
+
+
+def cmd_prune(args: argparse.Namespace) -> int:
+    result = prune_sessions(args.dir, days=args.days, dry_run=not args.yes)
+    mode = "would prune" if not args.yes else "pruned"
+    print(f"Cutoff: {result['cutoff']}")
+    for name in result["pruned"]:
+        print(f"  {mode}: {name}")
+    print(f"{len(result['pruned'])} session(s) {mode}, {len(result['kept'])} kept.")
+    if not args.yes and result["pruned"]:
+        print("Re-run with --yes to actually delete.", file=sys.stderr)
+    return 0
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     with ActionRecorder(session_dir=args.dir, session_name=args.name, agent=args.agent) as rec:
         result = rec.run(args.command, cwd=args.cwd, timeout=args.timeout)
@@ -142,6 +172,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_replay.add_argument("session", help="session id, id prefix, or file name")
     p_replay.add_argument("--execute", action="store_true", help="actually re-run CLI commands (default: dry-run)")
     p_replay.add_argument("--kind", default=None, help="comma-separated kinds to replay (cli,file,gui,note)")
+    p_replay.add_argument("--from", dest="from_seq", type=int, default=None, help="only replay actions with seq >= N")
+    p_replay.add_argument("--to", dest="to_seq", type=int, default=None, help="only replay actions with seq <= N")
     p_replay.add_argument("--timeout", type=float, default=60.0, help="per-command timeout in seconds when executing")
     _add_dir_arg(p_replay)
     p_replay.set_defaults(func=cmd_replay)
@@ -156,6 +188,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_stats = sub.add_parser("stats", help="aggregate statistics across all sessions")
     _add_dir_arg(p_stats)
     p_stats.set_defaults(func=cmd_stats)
+
+    p_watch = sub.add_parser("watch", help="watch a directory and record file edits into a new session (Ctrl-C to stop)")
+    p_watch.add_argument("path", help="directory to watch")
+    p_watch.add_argument("--name", default=None, help="session name")
+    p_watch.add_argument("--agent", default="aar-watch", help="agent name recorded in the session header")
+    p_watch.add_argument("--interval", type=float, default=0.5, help="polling interval in seconds")
+    _add_dir_arg(p_watch)
+    p_watch.set_defaults(func=cmd_watch)
+
+    p_prune = sub.add_parser("prune", help="delete sessions older than N days (dry-run unless --yes)")
+    p_prune.add_argument("--days", type=float, default=30.0, help="age threshold in days")
+    p_prune.add_argument("--yes", action="store_true", help="actually delete (default: dry-run)")
+    _add_dir_arg(p_prune)
+    p_prune.set_defaults(func=cmd_prune)
 
     p_run = sub.add_parser("run", help="run a single CLI command and record it in a new session")
     p_run.add_argument("command", help="command to execute and record")
