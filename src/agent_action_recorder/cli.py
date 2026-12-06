@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 from typing import List, Optional
 
+from .diff import diff_sessions, render_diff
 from .recorder import ActionRecorder
-from .replay import export_html, export_markdown, format_timeline, render_replay, replay_session
-from .storage import default_session_dir, list_sessions, load_session, resolve_session, session_stats
+from .replay import export_html, export_json, export_markdown, format_timeline, render_replay, replay_session
+from .storage import default_session_dir, delete_session, list_sessions, load_session, resolve_session, session_stats
 
 
 def _add_dir_arg(parser: argparse.ArgumentParser) -> None:
@@ -15,7 +17,7 @@ def _add_dir_arg(parser: argparse.ArgumentParser) -> None:
 
 
 def cmd_list(args: argparse.Namespace) -> int:
-    sessions = list_sessions(args.dir)
+    sessions = list_sessions(args.dir, agent=args.agent, kind=args.kind)
     if not sessions:
         print("No sessions found.")
         return 0
@@ -28,6 +30,9 @@ def cmd_list(args: argparse.Namespace) -> int:
 def cmd_show(args: argparse.Namespace) -> int:
     path = resolve_session(args.session, args.dir)
     session = load_session(path)
+    if args.json:
+        print(json.dumps({"meta": session["meta"], "actions": [a.to_dict() for a in session["actions"]]}, ensure_ascii=False, indent=2, default=str))
+        return 0
     meta = session["meta"]
     print(f"Session: {meta.get('name')}  (id={meta.get('session_id')}, agent={meta.get('agent')})")
     print(f"File: {path}")
@@ -65,10 +70,29 @@ def cmd_export(args: argparse.Namespace) -> int:
         out = export_markdown(session, args.output)
     elif args.format == "html":
         out = export_html(session, args.output)
+    elif args.format == "json":
+        out = export_json(session, args.output)
     else:
         print(f"unsupported format: {args.format}", file=sys.stderr)
         return 2
     print(f"Exported audit trail to {out}")
+    return 0
+
+
+def cmd_diff(args: argparse.Namespace) -> int:
+    path_a = resolve_session(args.session_a, args.dir)
+    path_b = resolve_session(args.session_b, args.dir)
+    result = diff_sessions(load_session(path_a), load_session(path_b))
+    print(render_diff(result))
+    return 0 if result["identical"] else 1
+
+
+def cmd_delete(args: argparse.Namespace) -> int:
+    if not args.yes:
+        print("refusing to delete without --yes", file=sys.stderr)
+        return 2
+    path = delete_session(args.session, args.dir)
+    print(f"Deleted {path}")
     return 0
 
 
@@ -91,13 +115,28 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_list = sub.add_parser("list", help="list recorded sessions")
+    p_list.add_argument("--agent", default=None, help="only sessions from this agent")
+    p_list.add_argument("--kind", default=None, help="only sessions containing this action kind (cli,file,gui,note)")
     _add_dir_arg(p_list)
     p_list.set_defaults(func=cmd_list)
 
     p_show = sub.add_parser("show", help="show the action timeline of a session")
     p_show.add_argument("session", help="session id, id prefix, or file name")
+    p_show.add_argument("--json", action="store_true", help="emit the session as JSON")
     _add_dir_arg(p_show)
     p_show.set_defaults(func=cmd_show)
+
+    p_diff = sub.add_parser("diff", help="compare two sessions (exit 0 if identical, 1 if different)")
+    p_diff.add_argument("session_a", help="first session id, id prefix, or file name")
+    p_diff.add_argument("session_b", help="second session id, id prefix, or file name")
+    _add_dir_arg(p_diff)
+    p_diff.set_defaults(func=cmd_diff)
+
+    p_delete = sub.add_parser("delete", help="delete a session file (requires --yes)")
+    p_delete.add_argument("session", help="session id, id prefix, or file name")
+    p_delete.add_argument("--yes", action="store_true", help="confirm deletion")
+    _add_dir_arg(p_delete)
+    p_delete.set_defaults(func=cmd_delete)
 
     p_replay = sub.add_parser("replay", help="replay a session (dry-run by default)")
     p_replay.add_argument("session", help="session id, id prefix, or file name")
@@ -109,7 +148,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_export = sub.add_parser("export", help="export a session audit trail to a file")
     p_export.add_argument("session", help="session id, id prefix, or file name")
-    p_export.add_argument("--format", default="markdown", choices=["markdown", "html"])
+    p_export.add_argument("--format", default="markdown", choices=["markdown", "html", "json"])
     p_export.add_argument("-o", "--output", type=Path, required=True, help="output file path")
     _add_dir_arg(p_export)
     p_export.set_defaults(func=cmd_export)

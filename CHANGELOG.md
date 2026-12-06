@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-06
+
+### Added
+- `aar diff A B` compares two sessions (per-kind counts, CLI failure counts, changed/unique actions; exit 0 when identical, 1 when different)
+- `aar delete <session> --yes` removes a session file
+- `aar list --agent <name>` and `--kind <kind>` filters
+- `aar show --json` and `aar export --format json` for machine-readable output
+- `diff_sessions` / `export_json` in the Python API
+- CONTRIBUTING.md
+
 ## [1.0.0] - 2026-12-06
 
 ### Added
