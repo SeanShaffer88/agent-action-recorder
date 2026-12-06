@@ -8,9 +8,9 @@ from pathlib import Path
 from .config import resolve_session_dir
 from .diff import diff_sessions, render_diff
 from .recorder import ActionRecorder
-from .replay import export_html, export_json, export_markdown, format_timeline, render_replay, replay_session
+from .replay import DangerousCommandError, export_html, export_json, export_markdown, format_timeline, render_replay, replay_session
 from .serve import serve
-from .storage import delete_session, list_sessions, load_session, prune_sessions, resolve_session, session_stats
+from .storage import delete_session, list_sessions, load_session, prune_sessions, resolve_session, session_stats, verify_session
 from .watch import FileWatcher
 
 
@@ -57,8 +57,10 @@ def cmd_replay(args: argparse.Namespace) -> int:
             if (args.from_seq is None or a.seq >= args.from_seq) and (args.to_seq is None or a.seq <= args.to_seq)
         ]
     kinds = args.kind.split(",") if args.kind else None
-    result = replay_session(actions, execute=args.execute, kinds=kinds, timeout=args.timeout)
+    result = replay_session(actions, execute=args.execute, kinds=kinds, timeout=args.timeout, allow_dangerous=args.allow_dangerous)
     print(render_replay(result, execute=args.execute))
+    if result.blocked:
+        return 3
     return 0 if result.ok else 1
 
 
@@ -146,9 +148,32 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_verify(args: argparse.Namespace) -> int:
+    path = resolve_session(args.session, args.dir)
+    result = verify_session(path)
+    if "error" in result:
+        print(f"INVALID: {result['error']}", file=sys.stderr)
+        return 1
+    if result.get("legacy"):
+        print(f"{path.name}: {result['records']} record(s), no integrity chain (legacy session) — cannot verify")
+        return 0
+    if result["valid"]:
+        print(f"{path.name}: OK — {result['records']} record(s), integrity chain valid")
+        return 0
+    print(f"{path.name}: TAMPERED — {len(result['mismatches'])} mismatch(es):", file=sys.stderr)
+    for m in result["mismatches"][:10]:
+        print(f"  line {m['line']}: stored={m['stored'][:16]}… expected={m['expected'][:16]}…", file=sys.stderr)
+    return 1
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     with ActionRecorder(session_dir=args.dir, session_name=args.name, agent=args.agent) as rec:
-        result = rec.run(args.command, cwd=args.cwd, timeout=args.timeout)
+        try:
+            result = rec.run(args.command, cwd=args.cwd, timeout=args.timeout, allow_dangerous=args.allow_dangerous)
+        except DangerousCommandError as exc:
+            print(f"blocked: {exc}", file=sys.stderr)
+            print(f"[blocked command recorded in {rec.session_path}]", file=sys.stderr)
+            return 3
         if args.note:
             rec.note(args.note)
     print(result["stdout"], end="")
@@ -195,8 +220,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_replay.add_argument("--from", dest="from_seq", type=int, default=None, help="only replay actions with seq >= N")
     p_replay.add_argument("--to", dest="to_seq", type=int, default=None, help="only replay actions with seq <= N")
     p_replay.add_argument("--timeout", type=float, default=60.0, help="per-command timeout in seconds when executing")
+    p_replay.add_argument(
+        "--allow-dangerous", action="store_true",
+        help="allow executing commands matching dangerous patterns (default: blocked, exit 3)",
+    )
     _add_dir_arg(p_replay)
     p_replay.set_defaults(func=cmd_replay)
+
+    p_verify = sub.add_parser("verify", help="verify the integrity chain of a session file (tamper detection)")
+    p_verify.add_argument("session", help="session id, id prefix, or file name")
+    _add_dir_arg(p_verify)
+    p_verify.set_defaults(func=cmd_verify)
 
     p_export = sub.add_parser("export", help="export a session audit trail to a file")
     p_export.add_argument("session", help="session id, id prefix, or file name")
@@ -236,6 +270,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--cwd", default=None, help="working directory for the command")
     p_run.add_argument("--timeout", type=float, default=None)
     p_run.add_argument("--note", default=None, help="extra note to attach to the session")
+    p_run.add_argument(
+        "--allow-dangerous", action="store_true",
+        help="allow running commands matching dangerous patterns (default: blocked, exit 3)",
+    )
     _add_dir_arg(p_run)
     p_run.set_defaults(func=cmd_run)
 

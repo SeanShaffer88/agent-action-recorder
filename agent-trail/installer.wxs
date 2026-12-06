@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="AgentTrail" Language="1033" Version="0.1.0" Manufacturer="ProTechSean"
+           UpgradeCode="A6F3C1D2-7B4E-4C5A-9E1F-2D3B4A5C6E7F">
+    <Package InstallerVersion="200" Compressed="yes" InstallScope="perMachine" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of AgentTrail is already installed." />
+    <Media Id="1" Cabinet="agenttrail.cab" EmbedCab="yes" />
+    <UIRef Id="WixUI_InstallDir" />
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="AgentTrail">
+          <Component Id="AgentTrailExe" Guid="B7E4D2C3-8C5F-4D6B-AF20-3E4C5D6E7F8A" Win64="yes">
+            <File Id="AgentTrailExeFile" Name="agent-trail.exe" Source="agent-trail/target/release/agent-trail.exe" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="Main" Title="AgentTrail" Level="1">
+      <ComponentRef Id="AgentTrailExe" />
+    </Feature>
+  </Product>
+</Wix>

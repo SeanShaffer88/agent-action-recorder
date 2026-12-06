@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from .integrity import GENESIS, compute_integrity
 from .models import Action
 
 SESSION_FILE_RE = re.compile(r"^(?P<stamp>\d{8}_\d{6}(?:_\d{3})?)_(?P<name>[A-Za-z0-9._\-]+)_(?P<sid>[0-9a-f]{12})\.jsonl$")
@@ -109,6 +110,34 @@ def _session_started(entry: Path) -> datetime:
     except (OSError, ValueError, json.JSONDecodeError):
         pass
     return datetime.fromtimestamp(entry.stat().st_mtime, tz=timezone.utc)
+
+
+def verify_session(path: Path) -> dict[str, Any]:
+    chain = GENESIS
+    records = 0
+    chained = 0
+    mismatches: list[dict[str, Any]] = []
+    try:
+        lines = [ln for ln in Path(path).read_text(encoding="utf-8").splitlines() if ln.strip()]
+    except OSError as exc:
+        return {"valid": False, "error": str(exc), "records": 0}
+    for index, line in enumerate(lines):
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError as exc:
+            return {"valid": False, "error": f"line {index + 1}: invalid JSON: {exc}", "records": records}
+        records += 1
+        stored = record.get("integrity")
+        if stored is None:
+            continue
+        chained += 1
+        expected = compute_integrity(chain, record)
+        if expected != stored:
+            mismatches.append({"line": index + 1, "stored": stored, "expected": expected})
+        chain = stored
+    if not chained:
+        return {"valid": True, "legacy": True, "records": records, "mismatches": []}
+    return {"valid": not mismatches, "legacy": False, "records": records, "mismatches": mismatches}
 
 
 def prune_sessions(session_dir: Path | None = None, days: float = 30.0, dry_run: bool = False) -> dict[str, list[str]]:

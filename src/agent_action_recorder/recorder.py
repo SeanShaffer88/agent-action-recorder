@@ -11,8 +11,10 @@ from pathlib import Path
 from re import Pattern
 from typing import Any
 
+from .integrity import GENESIS, compute_integrity
 from .models import FILE_OPERATIONS, GUI_EVENTS, Action, session_header, utc_now_iso
 from .redact import redact_text
+from .replay import DangerousCommandError, is_dangerous
 from .storage import default_session_dir, session_path_for
 
 MAX_CONTENT_CHARS = 20000
@@ -39,8 +41,16 @@ class ActionRecorder:
         self.session_path: Path | None = None
         self._seq = 0
         self._started_at: str = ""
+        self._chain: str = GENESIS
         self._lock = threading.Lock()
         self._fh = None
+
+    def _write_record(self, payload: dict[str, Any]) -> None:
+        integrity = compute_integrity(self._chain, payload)
+        payload["integrity"] = integrity
+        self._fh.write(json.dumps(payload, ensure_ascii=False, default=str) + "\n")
+        self._fh.flush()
+        self._chain = integrity
 
     def start(self) -> Path:
         self.session_dir.mkdir(parents=True, exist_ok=True)
@@ -48,9 +58,9 @@ class ActionRecorder:
         self.session_path = session_path_for(self.session_dir, self.session_name, self.session_id, stamp)
         self._fh = open(self.session_path, "a", encoding="utf-8")  # noqa: SIM115 - session file stays open for the session lifetime
         self._started_at = utc_now_iso()
+        self._chain = GENESIS
         header = session_header(self.session_id, self.session_name, self.agent, self.metadata)
-        self._fh.write(json.dumps(header, ensure_ascii=False, default=str) + "\n")
-        self._fh.flush()
+        self._write_record(header)
         return self.session_path
 
     def __enter__(self) -> ActionRecorder:  # noqa: PYI034 - typing.Self requires Python 3.11+
@@ -70,8 +80,7 @@ class ActionRecorder:
                     "ended_at": ended_at,
                     "action_count": self._seq,
                 }
-                self._fh.write(json.dumps(end_marker, ensure_ascii=False, default=str) + "\n")
-                self._fh.flush()
+                self._write_record(end_marker)
                 self._fh.close()
                 self._fh = None
 
@@ -81,8 +90,7 @@ class ActionRecorder:
         with self._lock:
             self._seq += 1
             action.seq = self._seq
-            self._fh.write(action.to_json() + "\n")
-            self._fh.flush()
+            self._write_record(action.to_dict())
         return action
 
     def _clean(self, text: str | None) -> str | None:
@@ -189,7 +197,11 @@ class ActionRecorder:
         shell: bool = True,
         timeout: float | None = None,
         env: dict[str, str] | None = None,
+        allow_dangerous: bool = False,
     ) -> dict[str, Any]:
+        if is_dangerous(command) and not allow_dangerous:
+            self.log_cli(command, cwd=cwd, exit_code=None, stdout="", stderr="blocked: dangerous command", blocked=True)
+            raise DangerousCommandError(f"refusing to execute dangerous command: {command!r} (use allow_dangerous=True to override)")
         started = time.perf_counter()
         timed_out = False
         try:
