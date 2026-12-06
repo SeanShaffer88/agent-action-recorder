@@ -1,0 +1,128 @@
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+from typing import List, Optional
+
+from .recorder import ActionRecorder
+from .replay import export_markdown, format_timeline, render_replay, replay_session
+from .storage import default_session_dir, list_sessions, load_session, resolve_session
+
+
+def _add_dir_arg(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--dir", type=Path, default=None, help="session directory (default: $AAR_SESSION_DIR or ~/.agent-action-recorder/sessions)")
+
+
+def cmd_list(args: argparse.Namespace) -> int:
+    sessions = list_sessions(args.dir)
+    if not sessions:
+        print("No sessions found.")
+        return 0
+    print(f"{'SESSION ID':<14} {'STARTED':<26} {'AGENT':<18} {'ACTIONS':<8} NAME")
+    for s in sessions:
+        print(f"{s['session_id']:<14} {s['started_at']:<26} {s['agent']:<18} {s['action_count']:<8} {s['name']}")
+    return 0
+
+
+def cmd_show(args: argparse.Namespace) -> int:
+    path = resolve_session(args.session, args.dir)
+    session = load_session(path)
+    meta = session["meta"]
+    print(f"Session: {meta.get('name')}  (id={meta.get('session_id')}, agent={meta.get('agent')})")
+    print(f"File: {path}")
+    print()
+    print(format_timeline(session["actions"]))
+    return 0
+
+
+def cmd_replay(args: argparse.Namespace) -> int:
+    path = resolve_session(args.session, args.dir)
+    session = load_session(path)
+    kinds = args.kind.split(",") if args.kind else None
+    result = replay_session(session["actions"], execute=args.execute, kinds=kinds, timeout=args.timeout)
+    print(render_replay(result, execute=args.execute))
+    return 0 if result.ok else 1
+
+
+def cmd_export(args: argparse.Namespace) -> int:
+    path = resolve_session(args.session, args.dir)
+    session = load_session(path)
+    if args.format != "markdown":
+        print(f"unsupported format: {args.format}", file=sys.stderr)
+        return 2
+    out = export_markdown(session, args.output)
+    print(f"Exported audit trail to {out}")
+    return 0
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    with ActionRecorder(session_dir=args.dir, session_name=args.name, agent=args.agent) as rec:
+        result = rec.run(args.command, cwd=args.cwd, timeout=args.timeout)
+        if args.note:
+            rec.note(args.note)
+    print(result["stdout"], end="")
+    print(result["stderr"], end="", file=sys.stderr)
+    print(f"[recorded in {rec.session_path}]", file=sys.stderr)
+    return result["exit_code"] if result["exit_code"] is not None else 1
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="aar",
+        description="AI Agent Action Recorder — replayable audit trails for autonomous agent workflows.",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_list = sub.add_parser("list", help="list recorded sessions")
+    _add_dir_arg(p_list)
+    p_list.set_defaults(func=cmd_list)
+
+    p_show = sub.add_parser("show", help="show the action timeline of a session")
+    p_show.add_argument("session", help="session id, id prefix, or file name")
+    _add_dir_arg(p_show)
+    p_show.set_defaults(func=cmd_show)
+
+    p_replay = sub.add_parser("replay", help="replay a session (dry-run by default)")
+    p_replay.add_argument("session", help="session id, id prefix, or file name")
+    p_replay.add_argument("--execute", action="store_true", help="actually re-run CLI commands (default: dry-run)")
+    p_replay.add_argument("--kind", default=None, help="comma-separated kinds to replay (cli,file,gui,note)")
+    p_replay.add_argument("--timeout", type=float, default=60.0, help="per-command timeout in seconds when executing")
+    _add_dir_arg(p_replay)
+    p_replay.set_defaults(func=cmd_replay)
+
+    p_export = sub.add_parser("export", help="export a session audit trail to a file")
+    p_export.add_argument("session", help="session id, id prefix, or file name")
+    p_export.add_argument("--format", default="markdown", choices=["markdown"])
+    p_export.add_argument("-o", "--output", type=Path, required=True, help="output file path")
+    _add_dir_arg(p_export)
+    p_export.set_defaults(func=cmd_export)
+
+    p_run = sub.add_parser("run", help="run a single CLI command and record it in a new session")
+    p_run.add_argument("command", help="command to execute and record")
+    p_run.add_argument("--name", default=None, help="session name")
+    p_run.add_argument("--agent", default="aar-cli", help="agent name recorded in the session header")
+    p_run.add_argument("--cwd", default=None, help="working directory for the command")
+    p_run.add_argument("--timeout", type=float, default=None)
+    p_run.add_argument("--note", default=None, help="extra note to attach to the session")
+    _add_dir_arg(p_run)
+    p_run.set_defaults(func=cmd_run)
+
+    return parser
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return args.func(args)
+    except FileNotFoundError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
