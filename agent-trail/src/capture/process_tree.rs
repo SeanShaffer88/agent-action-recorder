@@ -139,9 +139,12 @@ mod native {
     pub fn spawn(command: &str, cwd: Option<&Path>) -> io::Result<CapturedProcess> {
         // Use the system shell, never a cmd.exe found in the workspace/PATH.
         let windows = std::env::var_os("SystemRoot").ok_or_else(|| io::Error::other("SystemRoot missing"))?;
-        let shell = Path::new(&windows).join("System32/cmd.exe");
+        let shell = Path::new(&windows).join("System32").join("cmd.exe");
         let application = wide(shell.as_os_str());
-        let mut cmdline = wide(OsStr::new(&format!("\"{}\" /D /S /C \"{}\"", shell.display(), command)));
+        // lpApplicationName selects the absolute executable. Keep argv[0]
+        // simple: cmd.exe's switch scanner can interpret a forward slash in
+        // its own mixed-separator path as the /C switch.
+        let mut cmdline = wide(OsStr::new(&format!("cmd.exe /D /S /C \"{command}\"")));
         let cwd = cwd.map(|p| wide(p.as_os_str()));
         let sa = SECURITY_ATTRIBUTES { nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: std::ptr::null_mut(), bInheritHandle: 1 };
         let (out_read, out_write) = pipe(&sa)?;

@@ -100,7 +100,7 @@ mod tests {
     #[test]
     fn captures_exit_code_and_output() {
         let r = run_captured("echo hello-agenttrail", None, Some(10));
-        assert_eq!(r.exit_code, Some(0));
+        assert_eq!(r.exit_code, Some(0), "synthetic echo: stdout={:?}, stderr={:?}", r.stdout, r.stderr);
         assert!(r.stdout.contains("hello-agenttrail"));
         assert!(!r.timed_out);
         assert_eq!(run_captured("exit 7", None, Some(10)).exit_code, Some(7));
@@ -115,8 +115,8 @@ mod tests {
         let r = run_captured(command, None, Some(20));
         assert!(!r.timed_out);
         assert_eq!(r.exit_code, Some(0), "{}", r.stderr);
-        assert!(r.stdout.contains("[output truncated]"));
-        assert!(r.stderr.contains("[output truncated]"));
+        assert!(r.stdout.contains("[output truncated]"), "synthetic loop: stdout={:?}, stderr={:?}", r.stdout, r.stderr);
+        assert!(r.stderr.contains("[output truncated]"), "synthetic loop stderr missing");
         assert!(r.stdout.len() < MAX_OUTPUT + 100);
     }
 
@@ -138,7 +138,7 @@ mod tests {
         let command = "sleep 30 & wait";
         let started = Instant::now();
         let r = run_captured(command, None, Some(1));
-        assert!(r.timed_out);
+        assert!(r.timed_out, "synthetic timeout: exit={:?}, stdout={:?}, stderr={:?}", r.exit_code, r.stdout, r.stderr);
         assert!(started.elapsed() < Duration::from_secs(8));
     }
 
@@ -146,6 +146,7 @@ mod tests {
     fn redacts_secrets_in_output() {
         let token = ["ghp_", &"Z".repeat(30)].concat();
         let r = run_captured(&format!("echo {token}"), None, Some(10));
+        assert_eq!(r.exit_code, Some(0));
         assert!(!r.stdout.contains(&token));
         assert!(!r.command.contains(&token));
     }
