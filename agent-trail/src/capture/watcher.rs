@@ -174,29 +174,31 @@ pub mod win32 {
     use super::*;
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_LIST_DIRECTORY, FILE_SHARE_DELETE, FILE_SHARE_READ,
-        FILE_SHARE_WRITE, OPEN_EXISTING, ReadDirectoryChangesW,
+        CreateFileW, ReadDirectoryChangesW, FILE_ACTION_ADDED, FILE_ACTION_REMOVED, FILE_ACTION_MODIFIED,
+        FILE_ACTION_RENAMED_NEW_NAME, FILE_ACTION_RENAMED_OLD_NAME, FILE_FLAG_BACKUP_SEMANTICS,
+        FILE_LIST_DIRECTORY, FILE_NOTIFY_INFORMATION, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+        OPEN_EXISTING,
     };
-    use windows_sys::Win32::System::IO::OVERLAPPED;
 
     const BUF_LEN: usize = 64 * 1024;
+    const NOTIFY_FILTER: u32 = 0x0000_000F;
 
     pub fn watch_directory_changes(root: &Path, mut on_change: impl FnMut(FileChange)) -> std::io::Result<()> {
-        let wide: Vec<u16> = OsStr::new(&root.to_string_lossy()).encode_wide().chain(Some(0)).collect();
+        let wide: Vec<u16> = OsStr::new(root.as_os_str()).encode_wide().chain(Some(0)).collect();
         let handle = unsafe {
             CreateFileW(
                 wide.as_ptr(),
                 FILE_LIST_DIRECTORY,
                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                std::ptr::null_mut(),
+                std::ptr::null(),
                 OPEN_EXISTING,
                 FILE_FLAG_BACKUP_SEMANTICS,
-                0,
+                std::ptr::null_mut(),
             )
         };
-        if handle == INVALID_HANDLE_VALUE || handle == 0 {
+        if handle == INVALID_HANDLE_VALUE || handle.is_null() {
             return Err(std::io::Error::last_os_error());
         }
         let mut buffer = vec![0u8; BUF_LEN];
@@ -205,30 +207,31 @@ pub mod win32 {
             let ok = unsafe {
                 ReadDirectoryChangesW(
                     handle,
-                    buffer.as_mut_ptr() as *mut _,
+                    buffer.as_mut_ptr() as *mut core::ffi::c_void,
                     BUF_LEN as u32,
                     1,
-                    0x0000_000F,
+                    NOTIFY_FILTER,
                     &mut bytes_returned,
-                    std::ptr::null_mut::<OVERLAPPED>(),
+                    std::ptr::null_mut(),
                     None,
                 )
             };
             if ok == 0 {
+                let err = std::io::Error::last_os_error();
                 unsafe { CloseHandle(handle) };
-                return Err(std::io::Error::last_os_error());
+                return Err(err);
             }
             let mut offset = 0usize;
             loop {
-                let info = unsafe { &*(buffer.as_ptr().add(offset) as *const windows_sys::Win32::Storage::FileSystem::FILE_NOTIFY_INFORMATION) };
+                let info = unsafe { &*(buffer.as_ptr().add(offset) as *const FILE_NOTIFY_INFORMATION) };
                 let name_len = (info.FileNameLength / 2) as usize;
-                let name = String::from_utf16_lossy(std::slice::from_raw_parts(info.FileName.as_ptr(), name_len));
+                let name = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(info.FileName.as_ptr(), name_len) });
                 let path = root.join(name);
                 let op = match info.Action {
-                    1 => FileOp::Created,
-                    2 => FileOp::Modified,
-                    3 => FileOp::Deleted,
-                    4 | 5 => FileOp::Renamed,
+                    FILE_ACTION_ADDED => FileOp::Created,
+                    FILE_ACTION_MODIFIED => FileOp::Modified,
+                    FILE_ACTION_REMOVED => FileOp::Deleted,
+                    FILE_ACTION_RENAMED_OLD_NAME | FILE_ACTION_RENAMED_NEW_NAME => FileOp::Renamed,
                     _ => FileOp::Modified,
                 };
                 on_change(FileChange { path, op, old_path: None, diff: None });
