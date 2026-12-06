@@ -3,6 +3,7 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 jobs:
   package-windows:
@@ -17,10 +18,10 @@ jobs:
       - name: Portable zip
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item agent-trail/target/release/agent-trail.exe dist/AgentTrail/
-          Copy-Item agent-trail/README.md dist/AgentTrail/README.txt
-          Compress-Archive -Path dist/AgentTrail/* -DestinationPath dist/AgentTrail-Portable.zip
+          New-Item -ItemType Directory -Force -Path dist/AgentTrail | Out-Null
+          Copy-Item -Path agent-trail/target/release/agent-trail.exe -Destination dist/AgentTrail/agent-trail.exe
+          Copy-Item -Path agent-trail/README.md -Destination dist/AgentTrail/README.txt
+          Compress-Archive -Path dist/AgentTrail/* -DestinationPath dist/AgentTrail-Portable.zip -Force
       - name: Install WiX Toolset v3
         shell: pwsh
         run: choco install wixtoolset --version=3.14.1 -y --no-progress
