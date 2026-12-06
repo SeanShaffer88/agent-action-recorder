@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::SyncSender;
 use std::time::Duration;
 
 use super::events::ActionEvent;
@@ -145,7 +145,7 @@ impl FileWatcher {
         }
     }
 
-    pub fn emit_changes(&mut self, session_id: &str, start_seq: &mut u64, tx: &Sender<ActionEvent>) {
+    pub fn emit_changes(&mut self, session_id: &str, start_seq: &mut u64, tx: &SyncSender<ActionEvent>) -> std::io::Result<()> {
         for change in self.poll_once() {
             *start_seq += 1;
             let rel = change.path.strip_prefix(&self.root).unwrap_or(&change.path).to_string_lossy().replace('\\', "/");
@@ -154,17 +154,18 @@ impl FileWatcher {
                 details["old_path"] = serde_json::json!(old.to_string_lossy());
             }
             let event = ActionEvent::file(session_id, *start_seq, &rel, change.op.as_str(), change.diff, details);
-            let _ = tx.send(event);
+            tx.try_send(event).map_err(|_| std::io::Error::other("capture queue full or disconnected"))?;
         }
+        Ok(())
     }
 }
 
-pub fn watch_blocking(root: &Path, session_id: &str, tx: Sender<ActionEvent>, interval: Duration) {
+pub fn watch_blocking(root: &Path, session_id: &str, tx: SyncSender<ActionEvent>, interval: Duration) {
     let mut seq = 0u64;
     let mut watcher = FileWatcher::new(root);
     watcher.snapshot();
     loop {
-        watcher.emit_changes(session_id, &mut seq, &tx);
+        if watcher.emit_changes(session_id, &mut seq, &tx).is_err() { break; }
         std::thread::sleep(interval);
     }
 }

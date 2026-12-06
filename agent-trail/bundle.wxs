@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi"
      xmlns:bal="http://schemas.microsoft.com/wix/BalExtension">
-  <Bundle Name="AgentTrail" Version="0.1.0" Manufacturer="ProTechSean"
+  <Bundle Name="AgentTrail" Version="0.1.1" Manufacturer="ProTechSean"
           UpgradeCode="C8A1E2F4-9D6B-4E7C-BF31-5F6A7B8C9D0E">
     <BootstrapperApplicationRef Id="WixStandardBootstrapperApplication.HyperlinkLargeLicense">
       <bal:WixStandardBootstrapperApplication LicenseUrl="https://github.com/SeanShaffer88/agent-action-recorder/blob/main/LICENSE" />

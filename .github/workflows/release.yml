@@ -14,9 +14,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - name: Build AgentTrail release binary
-        run: cargo build --release --manifest-path agent-trail/Cargo.toml
+        run: cargo build --locked --release --manifest-path agent-trail/Cargo.toml
       - name: Run tests
-        run: cargo test --manifest-path agent-trail/Cargo.toml
+        run: cargo test --locked --manifest-path agent-trail/Cargo.toml
       - name: Portable zip
         shell: pwsh
         run: |

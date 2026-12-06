@@ -65,11 +65,17 @@ jobs:
           python -m pytest -q
       - uses: dtolnay/rust-toolchain@stable
       - name: AgentTrail (Rust) tests on Windows
-        run: cargo test --manifest-path agent-trail/Cargo.toml
+        run: cargo test --locked --manifest-path agent-trail/Cargo.toml
       - name: AgentTrail release build on Windows (compiles Win32 GUI + ReadDirectoryChangesW paths)
-        run: cargo build --release --manifest-path agent-trail/Cargo.toml
+        run: cargo build --locked --release --manifest-path agent-trail/Cargo.toml
       - name: Upload Windows binary artifact
         uses: actions/upload-artifact@v4
         with:
           name: agent-trail-windows
           path: agent-trail/target/release/agent-trail.exe
+  rust-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked --manifest-path agent-trail/Cargo.toml

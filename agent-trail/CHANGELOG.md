@@ -1,5 +1,30 @@
 # Changelog — AgentTrail (Rust)
 
+## [0.1.1] - 2026-12-05
+
+### Fixed
+- Rollback: collision-free blobs, strict path/workspace/checksum preflight,
+  fail-closed scanning, recovery staging, restore-before-delete, and retained
+  recovery copies after failed apply. Reject ambiguous legacy snapshots.
+- Audit persistence: recursive detail/metadata redaction, private Unix log
+  permissions, unique create-only sessions, consistent recorder lock order.
+- Process capture: concurrent bounded pipe draining, Unicode-safe truncation,
+  Windows suspended-start Job Objects and restricted handle inheritance,
+  Unix process-group cleanup, explicit timeout/failure reporting.
+- Input hooks: real message pump, foreground callbacks, callback chaining,
+  installation checks, shutdown/unhooking, bounded queues with loss reporting.
+  Collect event types only; omit key values, titles, and coordinates.
+- Verification: strict JSON/record identity/order/count validation and required
+  completion footer; no silently discarded malformed records.
+- CLI recording: bounded queues drained during execution, joined watcher and
+  hook lifetimes, flushed sessions, and command options excluded from execution.
+
+### Changed
+- Supported release target: Windows 11 x64. Commit the Rust lockfile; CI tests
+  Windows and Linux. MSI/Burn versions updated to 0.1.1.
+- Document exact checkpoint data vs redacted logs and structural vs
+  cryptographic integrity; correct the file-watching and process-capture claims.
+
 ## [0.1.0] - 2026-12-06
 
 ### Added

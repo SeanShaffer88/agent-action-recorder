@@ -1,6 +1,6 @@
 [package]
 name = "agent-trail"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Offline Windows desktop + CLI utility that records AI-agent actions (files, commands, processes, GUI input) into a replayable audit trail with safe rollback."
 license = "MIT"
@@ -21,6 +21,9 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_LibraryLoader",
     "Win32_System_Console",
     "Win32_System_Diagnostics_Debug",
+    "Win32_System_JobObjects",
+    "Win32_UI_Accessibility",
+    "Win32_System_Pipes",
 ] }
 
 [profile.release]
