@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import time
 from pathlib import Path
 
@@ -7,16 +8,27 @@ from .recorder import ActionRecorder
 
 IGNORED_DIRS = {".git", "__pycache__", ".pytest_cache", ".venv", "node_modules", ".mypy_cache", ".ruff_cache"}
 
+HASH_MAX_BYTES = 1_000_000
+
+Fingerprint = tuple
+
 
 class FileWatcher:
     def __init__(self, recorder: ActionRecorder, root: Path, interval: float = 0.5) -> None:
         self.recorder = recorder
         self.root = Path(root).expanduser().resolve()
         self.interval = interval
-        self._snapshot: dict[str, tuple[float, int]] | None = None
+        self._snapshot: dict[str, Fingerprint] | None = None
 
-    def _scan(self) -> dict[str, tuple[float, int]]:
-        current: dict[str, tuple[float, int]] = {}
+    def _fingerprint(self, path: Path) -> Fingerprint:
+        stat = path.stat()
+        if stat.st_size <= HASH_MAX_BYTES:
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            return ("hash", digest)
+        return ("stat", stat.st_mtime, stat.st_size)
+
+    def _scan(self) -> dict[str, Fingerprint]:
+        current: dict[str, Fingerprint] = {}
         if not self.root.is_dir():
             return current
         for path in self.root.rglob("*"):
@@ -26,13 +38,12 @@ class FileWatcher:
             if any(part in IGNORED_DIRS for part in path.parts):
                 continue
             try:
-                stat = path.stat()
+                current[rel] = self._fingerprint(path)
             except OSError:
                 continue
-            current[rel] = (stat.st_mtime, stat.st_size)
         return current
 
-    def snapshot(self) -> dict[str, tuple[float, int]]:
+    def snapshot(self) -> dict[str, Fingerprint]:
         self._snapshot = self._scan()
         return self._snapshot
 

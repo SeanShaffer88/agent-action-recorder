@@ -28,6 +28,7 @@ pub fn is_sensitive_field(target: &str) -> bool {
 pub mod win32 {
     use super::*;
     use std::sync::mpsc::Sender;
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GetForegroundWindow, GetWindowTextW, SetWindowsHookExW, WH_KEYBOARD_LL, WH_MOUSE_LL,
     };
@@ -35,9 +36,9 @@ pub mod win32 {
     pub fn start_input_hooks(tx: Sender<GuiEvent>) -> std::io::Result<()> {
         std::thread::spawn(move || {
             unsafe {
-                let _kb = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), 0, 0);
-                let _ms = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), 0, 0);
-                let mut hwnd = GetForegroundWindow();
+                let _kb = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), std::ptr::null_mut(), 0);
+                let _ms = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), std::ptr::null_mut(), 0);
+                let mut hwnd: HWND = std::ptr::null_mut();
                 let mut buf = [0u16; 256];
                 loop {
                     let fg = GetForegroundWindow();
@@ -56,14 +57,17 @@ pub mod win32 {
         Ok(())
     }
 
-    unsafe extern "system" fn keyboard_proc(_code: i32, _wparam: usize, _lparam: *const u8) -> isize {
+    unsafe extern "system" fn keyboard_proc(_code: i32, _wparam: WPARAM, _lparam: LPARAM) -> LRESULT {
         0
     }
 
-    unsafe extern "system" fn mouse_proc(_code: i32, _wparam: usize, _lparam: *const u8) -> isize {
+    unsafe extern "system" fn mouse_proc(_code: i32, _wparam: WPARAM, _lparam: LPARAM) -> LRESULT {
         0
     }
 }
+
+#[cfg(windows)]
+pub use win32::start_input_hooks;
 
 #[cfg(not(windows))]
 pub fn start_input_hooks(_tx: std::sync::mpsc::Sender<GuiEvent>) -> std::io::Result<()> {
