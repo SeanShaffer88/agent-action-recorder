@@ -2,7 +2,7 @@
 
 Logs GUI interactions, file edits, and CLI commands executed by autonomous assistants, creating a replayable audit trail for debugging agent workflows.
 
-Every action is appended to a per-session JSONL file with a sequence number, UTC timestamp, and structured details. Sessions can be listed, inspected, replayed (dry-run by default), and exported to a Markdown audit report. Secrets (API keys, tokens, passwords, long env-var values) are redacted automatically before anything hits disk.
+Every action is appended to a per-session JSONL file with a sequence number, UTC timestamp, and structured details. Each session file opens with a `session` header and closes with a `session_end` marker (end time, action count). Sessions can be listed, inspected, replayed (dry-run by default), exported to Markdown or HTML audit reports, and aggregated with `aar stats`. Secrets (API keys, tokens, passwords, long env-var values) are redacted automatically before anything hits disk.
 
 ## Install
 
@@ -48,13 +48,15 @@ aar replay <session>                                # dry-run replay of the reco
 aar replay <session> --execute                      # actually re-run recorded CLI commands
 aar replay <session> --kind cli,file                # replay only some action kinds
 aar export <session> -o audit.md                    # Markdown audit report with diffs and output
+aar export <session> --format html -o audit.html    # standalone HTML audit report
+aar stats                                           # aggregate stats: actions by kind, CLI success rate
 ```
 
 `<session>` accepts a session id, an id prefix, or a file name. Replay is a dry-run unless `--execute` is passed, so audit trails are safe to inspect.
 
 ## Session format
 
-Each session is a single `.jsonl` file: one `{"type": "session", ...}` header line followed by one JSON object per action:
+Each session is a single `.jsonl` file: a `{"type": "session", ...}` header line, one JSON object per action, and a closing `{"type": "session_end", ...}` marker:
 
 ```json
 {"action_id": "9f2c1a7b3d4e", "seq": 1, "timestamp": "2026-12-06T00:28:33.793+00:00", "kind": "cli", "summary": "$ pytest -q", "details": {"command": "pytest -q", "exit_code": 0, "stdout": "...", "stderr": "", "duration_ms": 1204.1, "cwd": "/repo"}}
@@ -68,6 +70,8 @@ Kinds: `cli`, `file`, `gui`, `note`.
 pip install -e . pytest
 pytest
 ```
+
+CI (GitHub Actions) runs the test suite on Python 3.9-3.13 and builds + checks the sdist/wheel on every push and pull request. See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## License
 

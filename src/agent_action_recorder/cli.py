@@ -6,8 +6,8 @@ from pathlib import Path
 from typing import List, Optional
 
 from .recorder import ActionRecorder
-from .replay import export_markdown, format_timeline, render_replay, replay_session
-from .storage import default_session_dir, list_sessions, load_session, resolve_session
+from .replay import export_html, export_markdown, format_timeline, render_replay, replay_session
+from .storage import default_session_dir, list_sessions, load_session, resolve_session, session_stats
 
 
 def _add_dir_arg(parser: argparse.ArgumentParser) -> None:
@@ -45,13 +45,29 @@ def cmd_replay(args: argparse.Namespace) -> int:
     return 0 if result.ok else 1
 
 
+def cmd_stats(args: argparse.Namespace) -> int:
+    stats = session_stats(args.dir)
+    print(f"Sessions: {stats['session_count']}")
+    print(f"Actions:  {stats['action_count']}  (by kind: {stats['kinds'] or 'none'})")
+    if stats["cli_total"]:
+        rate = stats["cli_success_rate"]
+        pct = f"{rate * 100:.1f}%" if rate is not None else "n/a"
+        print(f"CLI:      {stats['cli_total']} commands, {stats['cli_failed']} failed (success rate {pct})")
+    if stats["first_started"]:
+        print(f"Range:    {stats['first_started']} → {stats['last_ended']}")
+    return 0
+
+
 def cmd_export(args: argparse.Namespace) -> int:
     path = resolve_session(args.session, args.dir)
     session = load_session(path)
-    if args.format != "markdown":
+    if args.format == "markdown":
+        out = export_markdown(session, args.output)
+    elif args.format == "html":
+        out = export_html(session, args.output)
+    else:
         print(f"unsupported format: {args.format}", file=sys.stderr)
         return 2
-    out = export_markdown(session, args.output)
     print(f"Exported audit trail to {out}")
     return 0
 
@@ -93,10 +109,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_export = sub.add_parser("export", help="export a session audit trail to a file")
     p_export.add_argument("session", help="session id, id prefix, or file name")
-    p_export.add_argument("--format", default="markdown", choices=["markdown"])
+    p_export.add_argument("--format", default="markdown", choices=["markdown", "html"])
     p_export.add_argument("-o", "--output", type=Path, required=True, help="output file path")
     _add_dir_arg(p_export)
     p_export.set_defaults(func=cmd_export)
+
+    p_stats = sub.add_parser("stats", help="aggregate statistics across all sessions")
+    _add_dir_arg(p_stats)
+    p_stats.set_defaults(func=cmd_stats)
 
     p_run = sub.add_parser("run", help="run a single CLI command and record it in a new session")
     p_run.add_argument("command", help="command to execute and record")

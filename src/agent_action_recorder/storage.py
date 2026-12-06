@@ -37,13 +37,20 @@ def iter_session_lines(path: Path) -> Iterator[Dict[str, Any]]:
 
 def load_session(path: Path) -> Dict[str, Any]:
     meta: Dict[str, Any] = {}
+    end: Dict[str, Any] = {}
     actions: List[Action] = []
     for record in iter_session_lines(path):
-        if record.get("type") == "session":
+        rtype = record.get("type")
+        if rtype == "session":
             meta = record
+        elif rtype == "session_end":
+            end = record
         else:
             actions.append(Action.from_dict(record))
     actions.sort(key=lambda a: a.seq)
+    if end:
+        meta["ended_at"] = end.get("ended_at", "")
+        meta["recorded_action_count"] = end.get("action_count", len(actions))
     return {"meta": meta, "actions": actions, "path": Path(path)}
 
 
@@ -69,12 +76,47 @@ def list_sessions(session_dir: Optional[Path] = None) -> List[Dict[str, Any]]:
                 "name": meta.get("name", entry.stem),
                 "agent": meta.get("agent", ""),
                 "started_at": meta.get("started_at", ""),
-                "ended_at": actions[-1].timestamp if actions else "",
+                "ended_at": meta.get("ended_at") or (actions[-1].timestamp if actions else ""),
                 "action_count": len(actions),
                 "kinds": kinds,
             }
         )
     return sessions
+
+
+def session_stats(session_dir: Optional[Path] = None) -> Dict[str, Any]:
+    sessions = list_sessions(session_dir)
+    kinds: Dict[str, int] = {}
+    cli_total = 0
+    cli_failed = 0
+    started = ""
+    ended = ""
+    for s in sessions:
+        for kind, count in s["kinds"].items():
+            kinds[kind] = kinds.get(kind, 0) + count
+        if s["started_at"] and (not started or s["started_at"] < started):
+            started = s["started_at"]
+        if s["ended_at"] and (not ended or s["ended_at"] > ended):
+            ended = s["ended_at"]
+    for s in sessions:
+        path = s["path"]
+        loaded = load_session(path)
+        for action in loaded["actions"]:
+            if action.kind == "cli":
+                cli_total += 1
+                if action.details.get("exit_code") not in (0, None):
+                    cli_failed += 1
+    return {
+        "session_count": len(sessions),
+        "action_count": sum(s["action_count"] for s in sessions),
+        "kinds": kinds,
+        "cli_total": cli_total,
+        "cli_failed": cli_failed,
+        "cli_success_rate": (round((cli_total - cli_failed) / cli_total, 4) if cli_total else None),
+        "first_started": started,
+        "last_ended": ended,
+        "sessions": sessions,
+    }
 
 
 def resolve_session(ref: str, session_dir: Optional[Path] = None) -> Path:
