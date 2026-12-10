@@ -1,5 +1,11 @@
 # agent-action-recorder
 
+Review what an AI assistant did with a local record of its actions. Includes AgentTrail for Windows and a Python recorder.
+
+Download AgentTrail for Windows, or use the Python recorder in your own workflow. Review logs before sharing them: they may include sensitive details.
+
+[Downloads](https://github.com/SeanShaffer88/agent-action-recorder/releases)
+
 Logs GUI interactions, file edits, and CLI commands executed by autonomous assistants, creating a replayable audit trail for debugging agent workflows.
 
 This repo has two implementations:
